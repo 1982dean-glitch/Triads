@@ -162,6 +162,46 @@ canvas {
   flex-shrink: 0;
 }
 
+/* 頂部主分頁切換（由原底部導覽列移入） */
+.header-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.header-nav .tab-btn {
+  flex: 0 0 auto;
+  min-height: var(--touch-min);
+  padding: 0 13px;
+  gap: 6px;
+  background-color: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.header-nav .tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.header-nav .tab-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #e0f2fe;
+}
+
+.header-divider {
+  width: 1px;
+  height: 26px;
+  background-color: var(--border-subtle);
+  margin: 0 2px;
+}
+
 /* 連線／離線狀態燈號 */
 .status-pill {
   display: inline-flex;
@@ -212,7 +252,7 @@ canvas {
   -webkit-overflow-scrolling: touch;
   padding-top: 8px;
   padding-right: calc(14px + env(safe-area-inset-right));
-  padding-bottom: 10px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
   padding-left: calc(14px + env(safe-area-inset-left));
 }
 
@@ -556,13 +596,16 @@ button:focus-visible {
   padding: 0 2px;
 }
 
-/* 第 4 列：Close Voicings Up & Down 步進條 */
+/* 指板卡片下方：Close Voicings Up & Down 步進條 */
 .control-row-voicing {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 7px 12px;
-  padding-top: 7px;
-  border-top: 1px dashed var(--border-strong);
+  margin-top: 2px;
+  padding: 8px 12px;
+  background-color: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .control-row-voicing[hidden] {
@@ -707,10 +750,86 @@ button:focus-visible {
 
 .chord-summary-bar {
   display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.chord-summary-top {
+  width: 100%;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
+}
+
+.chord-summary-sub {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.btn-focus-toggle {
+  min-height: var(--touch-min);
+  padding: 0 14px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.btn-focus-toggle:hover {
+  background-color: #273549;
+}
+
+.btn-focus-toggle.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: #e0f2fe;
+}
+
+/* 清爽最大化模式（Focus Mode）：隱藏頂部與控制列，指板卡片全螢幕鋪滿 */
+body.is-focus-mode .app-header,
+body.is-focus-mode .control-panel,
+body.is-focus-mode .circle-card {
+  display: none !important;
+}
+
+body.is-focus-mode .app-main {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  padding-left: calc(16px + env(safe-area-inset-left));
+}
+
+body.is-focus-mode .tab-view {
+  max-width: 100%;
+}
+
+body.is-focus-mode .practice-layout,
+body.is-focus-mode .practice-layout.has-circle {
+  grid-template-columns: 1fr !important;
+  height: 100%;
+}
+
+body.is-focus-mode .fretboard-card {
+  height: 100%;
+  padding: 16px 22px 14px;
+  border-color: var(--border-strong);
+}
+
+body.is-focus-mode .chord-title {
+  font-size: 28px;
+}
+
+body.is-focus-mode .fretboard-stage.is-standard {
+  max-width: 1320px;
+  margin: auto;
 }
 
 .chord-identity {
@@ -1098,40 +1217,8 @@ button:focus-visible {
   color: var(--text-secondary);
 }
 
-/* 底部導覽列 */
-.app-tabbar {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  background-color: var(--bg-header);
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 5px;
-  padding-right: calc(14px + env(safe-area-inset-right));
-  padding-bottom: calc(5px + env(safe-area-inset-bottom));
-  padding-left: calc(14px + env(safe-area-inset-left));
-  flex-shrink: 0;
-  z-index: 20;
-}
-
-.tab-btn {
-  flex: 1 1 0;
-  max-width: 240px;
-  min-height: 46px;
-  gap: 8px;
-  background-color: transparent;
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  font-size: 14.5px;
-}
-
-.tab-btn.is-active {
-  background-color: var(--accent-soft);
-  border-color: rgba(56, 189, 248, 0.35);
-  color: #e0f2fe;
-}
-
 .tab-icon {
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1;
 }
 
@@ -1139,7 +1226,7 @@ button:focus-visible {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(70px + env(safe-area-inset-bottom));
+  bottom: calc(20px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   background-color: #1e293b;
   color: var(--text-primary);
@@ -1159,6 +1246,12 @@ button:focus-visible {
 }
 
 /* 直向平板與較窄螢幕響應式調整 */
+@media (max-width: 1080px) {
+  .brand-subtitle {
+    display: none;
+  }
+}
+
 @media (max-width: 960px) {
   .practice-layout.has-circle {
     grid-template-columns: 1fr;
@@ -1177,13 +1270,14 @@ button:focus-visible {
   }
 }
 
-@media (max-width: 680px) {
-  .brand-subtitle {
+@media (max-width: 760px) {
+  .header-nav .tab-label,
+  .btn-header-export .btn-label-text,
+  .btn-header-toggle .btn-label-text {
     display: none;
   }
 
-  .btn-header-export .btn-label-text,
-  .btn-header-toggle .btn-label-text {
+  .header-divider {
     display: none;
   }
 

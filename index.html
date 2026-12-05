@@ -33,6 +33,34 @@
       </div>
 
       <div class="header-actions">
+        <nav class="header-nav" aria-label="主功能導覽">
+          <button
+            type="button"
+            id="tab-btn-fretboard"
+            class="tab-btn is-active"
+            data-target="view-fretboard"
+            aria-controls="view-fretboard"
+            aria-selected="true"
+          >
+            <span class="tab-icon" aria-hidden="true">🎸</span>
+            <span class="tab-label">指板練習</span>
+          </button>
+
+          <button
+            type="button"
+            id="tab-btn-settings"
+            class="tab-btn"
+            data-target="view-settings"
+            aria-controls="view-settings"
+            aria-selected="false"
+          >
+            <span class="tab-icon" aria-hidden="true">⚙</span>
+            <span class="tab-label">設定 / 備份</span>
+          </button>
+        </nav>
+
+        <span class="header-divider" aria-hidden="true"></span>
+
         <button
           type="button"
           id="btn-toggle-circle"
@@ -203,35 +231,6 @@
               </div>
             </div>
           </div>
-
-          <!-- 第 4 列（選用展開）：Close Voicings Up & Down 步進練習列 -->
-          <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
-            <div class="tool-group">
-              <span class="control-label" id="direction-label">行進</span>
-              <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="direction-label">
-                <button type="button" class="seg-btn" data-direction="up" role="radio" aria-checked="false">Up ▲</button>
-                <button type="button" class="seg-btn" data-direction="down" role="radio" aria-checked="false">Down ▼</button>
-                <button type="button" class="seg-btn" data-direction="up-down" role="radio" aria-checked="false">Up &amp; Down ⇅</button>
-              </div>
-            </div>
-
-            <div class="tool-group">
-              <span class="control-label" id="viewstyle-label">檢視</span>
-              <div class="segmented-group" role="radiogroup" aria-labelledby="viewstyle-label">
-                <button type="button" class="seg-btn" data-viewstyle="all" role="radio" aria-checked="false">全部把位</button>
-                <button type="button" class="seg-btn" data-viewstyle="step" role="radio" aria-checked="false">單步聚焦</button>
-              </div>
-            </div>
-
-            <div class="tool-group voicing-stepper" aria-label="Close Voicings 單步控制">
-              <button type="button" id="btn-voicing-prev" class="btn btn-step" aria-label="上一個把位">◀</button>
-              <span id="voicing-step-label" class="step-readout">—</span>
-              <button type="button" id="btn-voicing-next" class="btn btn-step" aria-label="下一個把位">▶</button>
-              <button type="button" id="btn-voicing-autoplay" class="btn btn-autoplay" aria-pressed="false">
-                ▶ 自動步進
-              </button>
-            </div>
-          </div>
         </section>
 
         <!-- 中央工作區：可選左側五度圈 + 右側 6 弦吉他指板 -->
@@ -268,20 +267,64 @@
           <!-- 6 弦吉他指板視覺卡片 -->
           <section class="fretboard-card" aria-label="6 弦吉他指板視覺化">
             <div class="chord-summary-bar">
-              <div class="chord-identity">
-                <h2 id="chord-title" class="chord-title">C Major</h2>
-                <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+              <div class="chord-summary-top">
+                <div class="chord-identity">
+                  <h2 id="chord-title" class="chord-title">C Major</h2>
+                  <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+                </div>
+
+                <button
+                  type="button"
+                  id="btn-focus-mode"
+                  class="btn btn-focus-toggle"
+                  aria-pressed="false"
+                  title="切換指板清爽最大化畫面（Esc 可還原）"
+                >
+                  <span aria-hidden="true">⛶</span>
+                  <span id="btn-focus-mode-text">清爽放大</span>
+                </button>
+
+                <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
               </div>
 
-              <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
-
-              <div id="note-inspector" class="note-inspector" aria-live="polite">
-                點擊指板音點查看弦格資訊
+              <div class="chord-summary-sub">
+                <div id="note-inspector" class="note-inspector" aria-live="polite">
+                  點擊指板音點查看弦格資訊
+                </div>
               </div>
             </div>
 
             <div id="fretboard-scroll" class="fretboard-scroll">
               <div id="fretboard-stage" class="fretboard-stage"></div>
+            </div>
+
+            <!-- Close Voicings Up & Down 行進控制列（置於指板下方，單手操作不遮指板） -->
+            <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
+              <div class="tool-group">
+                <span class="control-label" id="direction-label">行進</span>
+                <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="direction-label">
+                  <button type="button" class="seg-btn" data-direction="up" role="radio" aria-checked="false">Up ▲</button>
+                  <button type="button" class="seg-btn" data-direction="down" role="radio" aria-checked="false">Down ▼</button>
+                  <button type="button" class="seg-btn" data-direction="up-down" role="radio" aria-checked="false">Up &amp; Down ⇅</button>
+                </div>
+              </div>
+
+              <div class="tool-group">
+                <span class="control-label" id="viewstyle-label">檢視</span>
+                <div class="segmented-group" role="radiogroup" aria-labelledby="viewstyle-label">
+                  <button type="button" class="seg-btn" data-viewstyle="all" role="radio" aria-checked="false">全部把位</button>
+                  <button type="button" class="seg-btn" data-viewstyle="step" role="radio" aria-checked="false">單步聚焦</button>
+                </div>
+              </div>
+
+              <div class="tool-group voicing-stepper" aria-label="Close Voicings 單步控制">
+                <button type="button" id="btn-voicing-prev" class="btn btn-step" aria-label="上一個把位">◀</button>
+                <span id="voicing-step-label" class="step-readout">—</span>
+                <button type="button" id="btn-voicing-next" class="btn btn-step" aria-label="下一個把位">▶</button>
+                <button type="button" id="btn-voicing-autoplay" class="btn btn-autoplay" aria-pressed="false">
+                  ▶ 自動步進
+                </button>
+              </div>
             </div>
 
             <div class="fretboard-footer">
@@ -473,33 +516,6 @@
         </div>
       </section>
     </main>
-
-    <!-- 底部導覽列（預留未來功能分頁擴充插槽） -->
-    <nav class="app-tabbar" aria-label="主功能導覽">
-      <button
-        type="button"
-        id="tab-btn-fretboard"
-        class="tab-btn is-active"
-        data-target="view-fretboard"
-        aria-controls="view-fretboard"
-        aria-selected="true"
-      >
-        <span class="tab-icon" aria-hidden="true">🎸</span>
-        <span class="tab-label">指板練習</span>
-      </button>
-
-      <button
-        type="button"
-        id="tab-btn-settings"
-        class="tab-btn"
-        data-target="view-settings"
-        aria-controls="view-settings"
-        aria-selected="false"
-      >
-        <span class="tab-icon" aria-hidden="true">⚙</span>
-        <span class="tab-label">設定 / 備份</span>
-      </button>
-    </nav>
   </div>
 
   <!-- 浮動通知提示 -->

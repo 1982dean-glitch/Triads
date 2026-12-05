@@ -361,7 +361,8 @@
       display: {
         mode: 'note', // 'note' | 'degree'
         accidentalPref: 'auto', // 'auto' | 'sharp' | 'flat'
-        showCircleOfFifths: false
+        showCircleOfFifths: false,
+        focusMode: false
       },
       fretboard: {
         maxFrets: 15 // 總格數：15 | 22
@@ -457,7 +458,8 @@
         accidentalPref: ['auto', 'sharp', 'flat'].includes(accidentalPref)
           ? accidentalPref
           : 'auto',
-        showCircleOfFifths: Boolean(raw.display?.showCircleOfFifths)
+        showCircleOfFifths: Boolean(raw.display?.showCircleOfFifths),
+        focusMode: Boolean(raw.display?.focusMode)
       },
       fretboard: {
         maxFrets: totalFrets
@@ -1065,6 +1067,12 @@
           StateStore.update((s) => {
             s.display.showCircleOfFifths =
               typeof payload === 'boolean' ? payload : !s.display.showCircleOfFifths;
+          });
+          break;
+        case 'TOGGLE_FOCUS_MODE':
+          StateStore.update((s) => {
+            s.display.focusMode =
+              typeof payload === 'boolean' ? payload : !s.display.focusMode;
           });
           break;
         case 'SET_MAX_FRETS':
@@ -2021,6 +2029,8 @@
 
   const elChordTitle = document.getElementById('chord-title');
   const elChordFormula = document.getElementById('chord-formula');
+  const elBtnFocusMode = document.getElementById('btn-focus-mode');
+  const elBtnFocusModeText = document.getElementById('btn-focus-mode-text');
   const elChordTonesLegend = document.getElementById('chord-tones-legend');
   const elNoteInspector = document.getElementById('note-inspector');
   const elFretboardScroll = document.getElementById('fretboard-scroll');
@@ -2260,7 +2270,20 @@
       view.hidden = !active;
     });
 
-    // 2. 頂部快捷切換按鈕（五度圈 + Up & Down）
+    // 2. 頂部快捷切換按鈕（五度圈 + Up & Down）與清爽放大模式
+    const isFocusActive =
+      Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
+    document.body.classList.toggle('is-focus-mode', isFocusActive);
+    if (elBtnFocusMode) {
+      elBtnFocusMode.classList.toggle('is-active', isFocusActive);
+      elBtnFocusMode.setAttribute('aria-pressed', String(isFocusActive));
+      const iconSpan = elBtnFocusMode.querySelector('span[aria-hidden="true"]');
+      if (iconSpan) iconSpan.textContent = isFocusActive ? '⤡' : '⛶';
+      if (elBtnFocusModeText) {
+        elBtnFocusModeText.textContent = isFocusActive ? '還原完整介面' : '清爽放大';
+      }
+    }
+
     const showCircle = Boolean(state.display.showCircleOfFifths);
     elBtnToggleCircle.classList.toggle('is-active', showCircle);
     elBtnToggleCircle.setAttribute('aria-pressed', String(showCircle));
@@ -2688,6 +2711,16 @@
 
     elBtnToggleCircle.addEventListener('click', () => {
       inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS');
+    });
+
+    elBtnFocusMode?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_FOCUS_MODE');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && StateStore.getState().display.focusMode) {
+        inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+      }
     });
 
     elBtnToggleTraversal.addEventListener('click', () => {
