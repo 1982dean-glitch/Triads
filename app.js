@@ -1,0 +1,2285 @@
+(() => {
+  'use strict';
+
+  /* ==========================================================================
+   * 1. 樂理和弦計算引擎（MusicTheory）
+   *    12 半音、五度圈、4 種三和弦、標準 6 弦調弦、Close Voicing 轉位演算法
+   * ========================================================================== */
+  const MusicTheory = (() => {
+    const SHARP_NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+    const FLAT_NOTES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+    const ROOT_OPTIONS = [
+      { pc: 0, primary: 'C', alt: '', defaultAccidental: 'sharp' },
+      { pc: 1, primary: 'C♯', alt: 'D♭', defaultAccidental: 'flat' },
+      { pc: 2, primary: 'D', alt: '', defaultAccidental: 'sharp' },
+      { pc: 3, primary: 'D♯', alt: 'E♭', defaultAccidental: 'flat' },
+      { pc: 4, primary: 'E', alt: '', defaultAccidental: 'sharp' },
+      { pc: 5, primary: 'F', alt: '', defaultAccidental: 'flat' },
+      { pc: 6, primary: 'F♯', alt: 'G♭', defaultAccidental: 'sharp' },
+      { pc: 7, primary: 'G', alt: '', defaultAccidental: 'sharp' },
+      { pc: 8, primary: 'G♯', alt: 'A♭', defaultAccidental: 'flat' },
+      { pc: 9, primary: 'A', alt: '', defaultAccidental: 'sharp' },
+      { pc: 10, primary: 'A♯', alt: 'B♭', defaultAccidental: 'flat' },
+      { pc: 11, primary: 'B', alt: '', defaultAccidental: 'sharp' }
+    ];
+
+    // 五度圈（順時針：自 12 點鐘方向 C 開始）
+    const CIRCLE_OF_FIFTHS = [
+      { pc: 0, majorLabel: 'C', minorLabel: 'Am' },
+      { pc: 7, majorLabel: 'G', minorLabel: 'Em' },
+      { pc: 2, majorLabel: 'D', minorLabel: 'Bm' },
+      { pc: 9, majorLabel: 'A', minorLabel: 'F♯m' },
+      { pc: 4, majorLabel: 'E', minorLabel: 'C♯m' },
+      { pc: 11, majorLabel: 'B', minorLabel: 'G♯m' },
+      { pc: 6, majorLabel: 'F♯/G♭', minorLabel: 'E♭m' },
+      { pc: 1, majorLabel: 'D♭', minorLabel: 'B♭m' },
+      { pc: 8, majorLabel: 'A♭', minorLabel: 'Fm' },
+      { pc: 3, majorLabel: 'E♭', minorLabel: 'Cm' },
+      { pc: 10, majorLabel: 'B♭', minorLabel: 'Gm' },
+      { pc: 5, majorLabel: 'F', minorLabel: 'Dm' }
+    ];
+
+    const TRIAD_TYPES = {
+      major: {
+        id: 'major',
+        nameEn: 'Major',
+        nameZh: '大三和弦',
+        symbol: '',
+        formula: '1 - 3 - 5',
+        intervals: [0, 4, 7],
+        degrees: ['R', '3', '5'],
+        roleNames: ['根音', '大三度', '完全五度']
+      },
+      minor: {
+        id: 'minor',
+        nameEn: 'Minor',
+        nameZh: '小三和弦',
+        symbol: 'm',
+        formula: '1 - ♭3 - 5',
+        intervals: [0, 3, 7],
+        degrees: ['R', '♭3', '5'],
+        roleNames: ['根音', '小三度', '完全五度']
+      },
+      diminished: {
+        id: 'diminished',
+        nameEn: 'Diminished',
+        nameZh: '減三和弦',
+        symbol: 'dim',
+        formula: '1 - ♭3 - ♭5',
+        intervals: [0, 3, 6],
+        degrees: ['R', '♭3', '♭5'],
+        roleNames: ['根音', '小三度', '減五度']
+      },
+      augmented: {
+        id: 'augmented',
+        nameEn: 'Augmented',
+        nameZh: '增三和弦',
+        symbol: 'aug',
+        formula: '1 - 3 - ♯5',
+        intervals: [0, 4, 8],
+        degrees: ['R', '3', '♯5'],
+        roleNames: ['根音', '大三度', '增五度']
+      }
+    };
+
+    // 標準 6 弦調弦（視覺由上至下：第 1 弦高音 E4 → 第 6 弦低音 E2）
+    const STANDARD_STRINGS = [
+      { stringNumber: 1, openPc: 4, openMidi: 64, label: 'E', gauge: 1.35 },
+      { stringNumber: 2, openPc: 11, openMidi: 59, label: 'B', gauge: 1.75 },
+      { stringNumber: 3, openPc: 7, openMidi: 55, label: 'G', gauge: 2.2 },
+      { stringNumber: 4, openPc: 2, openMidi: 50, label: 'D', gauge: 2.75 },
+      { stringNumber: 5, openPc: 9, openMidi: 45, label: 'A', gauge: 3.35 },
+      { stringNumber: 6, openPc: 4, openMidi: 40, label: 'E', gauge: 4.0 }
+    ];
+
+    // 4 組相鄰三弦組（弦號由小至大：[高音弦, 中音弦, 低音弦]）
+    const STRING_SETS = {
+      '1-2-3': { id: '1-2-3', label: '1-2-3 弦', strings: [1, 2, 3], orderIndex: 0 },
+      '2-3-4': { id: '2-3-4', label: '2-3-4 弦', strings: [2, 3, 4], orderIndex: 1 },
+      '3-4-5': { id: '3-4-5', label: '3-4-5 弦', strings: [3, 4, 5], orderIndex: 2 },
+      '4-5-6': { id: '4-5-6', label: '4-5-6 弦', strings: [4, 5, 6], orderIndex: 3 }
+    };
+
+    const ALL_STRING_SET_IDS = ['1-2-3', '2-3-4', '3-4-5', '4-5-6'];
+
+    // 依據最低音弦（弦號最大那一弦）的級數分類三和弦轉位
+    const INVERSIONS = {
+      root: {
+        id: 'root',
+        nameZh: '原位',
+        fullLabel: '原位 (Root)',
+        bassRole: 'root',
+        order: ['root', 'third', 'fifth']
+      },
+      first: {
+        id: 'first',
+        nameZh: '第一轉位',
+        fullLabel: '一轉 (1st Inv)',
+        bassRole: 'third',
+        order: ['third', 'fifth', 'root']
+      },
+      second: {
+        id: 'second',
+        nameZh: '第二轉位',
+        fullLabel: '二轉 (2nd Inv)',
+        bassRole: 'fifth',
+        order: ['fifth', 'root', 'third']
+      }
+    };
+
+    const INVERSION_LIST = [INVERSIONS.root, INVERSIONS.first, INVERSIONS.second];
+    const ROLE_KEYS = ['root', 'third', 'fifth'];
+
+    function resolveNoteName(pc, rootPc, triadTypeId, accidentalPref, roleIndex) {
+      const normalized = ((pc % 12) + 12) % 12;
+      if (accidentalPref === 'sharp') return SHARP_NOTES[normalized];
+      if (accidentalPref === 'flat') return FLAT_NOTES[normalized];
+
+      const rootMeta = ROOT_OPTIONS[rootPc];
+      let useFlat = rootMeta.defaultAccidental === 'flat';
+
+      if (triadTypeId === 'minor' || triadTypeId === 'diminished') {
+        if ([1, 6, 8, 11, 4, 9].includes(rootPc)) {
+          useFlat = false;
+          if (triadTypeId === 'diminished' && roleIndex === 2 && [2, 4, 9].includes(rootPc)) {
+            useFlat = true;
+          }
+        } else {
+          useFlat = true;
+        }
+      } else if (triadTypeId === 'augmented') {
+        if (roleIndex === 2 && [0, 2, 5, 7, 10].includes(rootPc)) {
+          useFlat = false;
+        }
+      }
+
+      return useFlat ? FLAT_NOTES[normalized] : SHARP_NOTES[normalized];
+    }
+
+    function buildTriad(rootPc, triadTypeId, accidentalPref = 'auto') {
+      const safeRoot = ((Number(rootPc) || 0) % 12 + 12) % 12;
+      const type = TRIAD_TYPES[triadTypeId] || TRIAD_TYPES.major;
+
+      const tones = type.intervals.map((semitone, idx) => {
+        const pc = (safeRoot + semitone) % 12;
+        return {
+          pc,
+          role: ROLE_KEYS[idx],
+          roleName: type.roleNames[idx],
+          degree: type.degrees[idx],
+          noteName: resolveNoteName(pc, safeRoot, type.id, accidentalPref, idx)
+        };
+      });
+
+      const toneByPc = new Map(tones.map((t) => [t.pc, t]));
+      const toneByRole = new Map(tones.map((t) => [t.role, t]));
+      const rootName = tones[0].noteName;
+
+      return {
+        rootPc: safeRoot,
+        rootName,
+        type,
+        displayName: `${rootName} ${type.nameEn}`,
+        shortSymbol: `${rootName}${type.symbol}`,
+        tones,
+        toneByPc,
+        toneByRole
+      };
+    }
+
+    /**
+     * 在指定相鄰三弦組中找出符合 Close Voicing（最大格數差 <= 5）的完整三音指型，
+     * 並依最低音弦（弦號最大那一弦）的級數分類為原位 / 第一轉位 / 第二轉位。
+     */
+    function buildCloseVoicingsForSet(triad, stringSetId, totalFrets) {
+      const setInfo = STRING_SETS[stringSetId];
+      if (!setInfo) return [];
+
+      // strings = [高音弦, 中音弦, 低音弦(弦號最大)]
+      const [highNum, midNum, lowNum] = setInfo.strings;
+      const highStr = STANDARD_STRINGS.find((s) => s.stringNumber === highNum);
+      const midStr = STANDARD_STRINGS.find((s) => s.stringNumber === midNum);
+      const lowStr = STANDARD_STRINGS.find((s) => s.stringNumber === lowNum);
+
+      const shapes = [];
+
+      INVERSION_LIST.forEach((inv) => {
+        const lowTone = triad.toneByRole.get(inv.order[0]);
+        const midTone = triad.toneByRole.get(inv.order[1]);
+        const highTone = triad.toneByRole.get(inv.order[2]);
+
+        for (let fLow = 0; fLow <= totalFrets; fLow++) {
+          if ((lowStr.openPc + fLow) % 12 !== lowTone.pc) continue;
+
+          // 由最低音弦嚴格往上堆疊最近的相鄰組成音（密集排列 Close Voicing）
+          const midiLow = lowStr.openMidi + fLow;
+          const deltaMid = ((midTone.pc - (midiLow % 12)) + 12) % 12;
+          const midiMid = midiLow + deltaMid;
+          const fMid = midiMid - midStr.openMidi;
+
+          const deltaHigh = ((highTone.pc - (midiMid % 12)) + 12) % 12;
+          const midiHigh = midiMid + deltaHigh;
+          const fHigh = midiHigh - highStr.openMidi;
+
+          if (fMid < 0 || fMid > totalFrets || fHigh < 0 || fHigh > totalFrets) continue;
+
+          const frets = [fLow, fMid, fHigh];
+          const minFret = Math.min(...frets);
+          const maxFret = Math.max(...frets);
+
+          // 演算法硬性要求：左手可按壓之密集排列（最大格數差 <= 5 格）
+          if (maxFret - minFret > 5) continue;
+
+          shapes.push({
+            id: `${setInfo.id}-${inv.id}-${fLow}-${fMid}-${fHigh}`,
+            stringSetId: setInfo.id,
+            stringSetOrder: setInfo.orderIndex,
+            inversion: inv,
+            bassRole: lowTone.role,
+            minFret,
+            maxFret,
+            avgFret: (fLow + fMid + fHigh) / 3,
+            // 依低音弦 → 中音弦 → 高音弦排列，方便直接連成指型折線
+            notes: [
+              { stringNumber: lowStr.stringNumber, stringLabel: lowStr.label, fret: fLow, midi: midiLow, tone: lowTone },
+              { stringNumber: midStr.stringNumber, stringLabel: midStr.label, fret: fMid, midi: midiMid, tone: midTone },
+              { stringNumber: highStr.stringNumber, stringLabel: highStr.label, fret: fHigh, midi: midiHigh, tone: highTone }
+            ]
+          });
+        }
+      });
+
+      return shapes;
+    }
+
+    /**
+     * 依弦組、轉位與把位區間搜尋所有 Close Voicing 指型
+     */
+    function findCloseVoicings(triad, options) {
+      const {
+        stringSet = 'all',
+        inversion = 'all',
+        totalFrets = 15,
+        minFret = 0,
+        maxFret = totalFrets
+      } = options;
+
+      const targetSets = stringSet === 'all' ? ALL_STRING_SET_IDS : [stringSet];
+      let shapes = [];
+
+      targetSets.forEach((setId) => {
+        shapes = shapes.concat(buildCloseVoicingsForSet(triad, setId, totalFrets));
+      });
+
+      // 依轉位篩選（以完整三音指型的最低音級數為準）
+      if (inversion !== 'all' && INVERSIONS[inversion]) {
+        shapes = shapes.filter((shape) => shape.inversion.id === inversion);
+      }
+
+      // 標記是否完整落在把位框選範圍內
+      shapes.forEach((shape) => {
+        shape.inFretRange = shape.minFret >= minFret && shape.maxFret <= maxFret;
+      });
+
+      // 依平均把位升冪排序（同把位則依弦組由高到低）
+      shapes.sort(
+        (a, b) =>
+          a.avgFret - b.avgFret ||
+          a.minFret - b.minFret ||
+          a.stringSetOrder - b.stringSetOrder
+      );
+
+      shapes.forEach((shape, idx) => {
+        shape.positionIndex = idx;
+      });
+
+      return shapes;
+    }
+
+    /**
+     * 依行進方向建立 Close Voicings 練習序列（Up / Down / Up & Down）
+     */
+    function buildTraversalSequence(voicings, direction) {
+      const n = voicings.length;
+      if (n === 0) return [];
+      if (n === 1) return [{ voicingIndex: 0, phase: 'up' }];
+
+      if (direction === 'up') {
+        return voicings.map((_, idx) => ({ voicingIndex: idx, phase: 'up' }));
+      }
+      if (direction === 'down') {
+        return voicings.map((_, idx) => ({ voicingIndex: n - 1 - idx, phase: 'down' }));
+      }
+
+      const seq = [];
+      for (let i = 0; i < n; i++) {
+        seq.push({ voicingIndex: i, phase: 'up' });
+      }
+      for (let i = n - 2; i >= 1; i--) {
+        seq.push({ voicingIndex: i, phase: 'down' });
+      }
+      return seq;
+    }
+
+    function stepCircleOfFifths(currentRootPc, step) {
+      const idx = CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === currentRootPc);
+      const safeIdx = idx === -1 ? 0 : idx;
+      const nextIdx = (safeIdx + step + 12) % 12;
+      return CIRCLE_OF_FIFTHS[nextIdx].pc;
+    }
+
+    return {
+      ROOT_OPTIONS,
+      CIRCLE_OF_FIFTHS,
+      TRIAD_TYPES,
+      STANDARD_STRINGS,
+      STRING_SETS,
+      INVERSIONS,
+      buildTriad,
+      findCloseVoicings,
+      buildTraversalSequence,
+      stepCircleOfFifths
+    };
+  })();
+
+  /* ==========================================================================
+   * 2. 狀態管理（StateStore）
+   *    所有設定（含弦組、把位範圍、轉位篩選、五度圈與 Up & Down）封裝於單一 AppState
+   * ========================================================================== */
+  const STORAGE_KEY = 'guitar_triad_trainer_app_state_v1';
+
+  function createDefaultAppState() {
+    return {
+      app: 'Guitar Triad Trainer',
+      schemaVersion: 3,
+      updatedAt: new Date().toISOString(),
+      chord: {
+        rootPc: 0,
+        triadType: 'major'
+      },
+      display: {
+        mode: 'note', // 'note' | 'degree'
+        accidentalPref: 'auto', // 'auto' | 'sharp' | 'flat'
+        showCircleOfFifths: false
+      },
+      fretboard: {
+        maxFrets: 15 // 總格數：15 | 22
+      },
+      filters: {
+        stringSet: 'all', // 'all' | '1-2-3' | '2-3-4' | '3-4-5' | '4-5-6'
+        inversion: 'all', // 'all' | 'root' | 'first' | 'second'
+        minFret: 0,
+        maxFret: 15
+      },
+      voicing: {
+        traversalEnabled: false,
+        direction: 'up-down', // 'up' | 'down' | 'up-down'
+        viewStyle: 'all', // 'all' | 'step'
+        stepIndex: 0,
+        autoplayMs: 2500
+      },
+      ui: {
+        activeTab: 'view-fretboard'
+      },
+      extensions: {
+        practiceLog: []
+      },
+      meta: {
+        lastBackupAt: null,
+        lastSyncAt: null
+      }
+    };
+  }
+
+  function clampFretRange(minVal, maxVal, totalFrets) {
+    let minF = Number.isFinite(Number(minVal)) ? Math.round(Number(minVal)) : 0;
+    let maxF = Number.isFinite(Number(maxVal)) ? Math.round(Number(maxVal)) : totalFrets;
+    minF = Math.max(0, Math.min(totalFrets, minF));
+    maxF = Math.max(0, Math.min(totalFrets, maxF));
+    if (minF > maxF) {
+      maxF = minF;
+    }
+    return { minFret: minF, maxFret: maxF };
+  }
+
+  function sanitizeAppState(raw) {
+    const base = createDefaultAppState();
+    if (!raw || typeof raw !== 'object') return base;
+
+    const totalFrets = Number(raw.fretboard?.maxFrets) === 22 ? 22 : 15;
+    const rootPc = Number(raw.chord?.rootPc);
+    const triadType = raw.chord?.triadType;
+    const displayMode = raw.display?.mode;
+    const accidentalPref = raw.display?.accidentalPref;
+    const activeTab = raw.ui?.activeTab;
+
+    // 向下相容舊版 schemaVersion 2 的 voicing.mode / voicing.stringSet
+    const legacyCloseMode = raw.voicing?.mode === 'close';
+    const rawStringSet =
+      raw.filters?.stringSet ?? (legacyCloseMode ? raw.voicing?.stringSet : 'all');
+    const validStringSet =
+      rawStringSet === 'all' || Boolean(MusicTheory.STRING_SETS[rawStringSet])
+        ? rawStringSet
+        : 'all';
+
+    const rawInversion = raw.filters?.inversion;
+    const validInversion =
+      rawInversion === 'all' || Boolean(MusicTheory.INVERSIONS[rawInversion])
+        ? rawInversion
+        : 'all';
+
+    const range = clampFretRange(
+      raw.filters?.minFret ?? 0,
+      raw.filters?.maxFret ?? totalFrets,
+      totalFrets
+    );
+
+    const traversalEnabled =
+      typeof raw.voicing?.traversalEnabled === 'boolean'
+        ? raw.voicing.traversalEnabled
+        : legacyCloseMode;
+
+    const direction = raw.voicing?.direction;
+    const viewStyle = raw.voicing?.viewStyle;
+    const stepIndex = Number(raw.voicing?.stepIndex);
+    const autoplayMs = Number(raw.voicing?.autoplayMs);
+
+    return {
+      ...base,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
+      chord: {
+        rootPc: Number.isInteger(rootPc) && rootPc >= 0 && rootPc < 12 ? rootPc : base.chord.rootPc,
+        triadType: MusicTheory.TRIAD_TYPES[triadType] ? triadType : base.chord.triadType
+      },
+      display: {
+        mode: displayMode === 'degree' ? 'degree' : 'note',
+        accidentalPref: ['auto', 'sharp', 'flat'].includes(accidentalPref)
+          ? accidentalPref
+          : 'auto',
+        showCircleOfFifths: Boolean(raw.display?.showCircleOfFifths)
+      },
+      fretboard: {
+        maxFrets: totalFrets
+      },
+      filters: {
+        stringSet: validStringSet,
+        inversion: validInversion,
+        minFret: range.minFret,
+        maxFret: range.maxFret
+      },
+      voicing: {
+        traversalEnabled,
+        direction: ['up', 'down', 'up-down'].includes(direction) ? direction : 'up-down',
+        viewStyle: viewStyle === 'step' ? 'step' : 'all',
+        stepIndex: Number.isInteger(stepIndex) && stepIndex >= 0 ? stepIndex : 0,
+        autoplayMs: [1500, 2500, 4000].includes(autoplayMs) ? autoplayMs : 2500
+      },
+      ui: {
+        activeTab: ['view-fretboard', 'view-settings'].includes(activeTab)
+          ? activeTab
+          : 'view-fretboard'
+      },
+      extensions:
+        raw.extensions && typeof raw.extensions === 'object'
+          ? { ...base.extensions, ...raw.extensions }
+          : base.extensions,
+      meta:
+        raw.meta && typeof raw.meta === 'object'
+          ? { ...base.meta, ...raw.meta }
+          : base.meta
+    };
+  }
+
+  const StateStore = (() => {
+    let state = createDefaultAppState();
+    const listeners = new Set();
+
+    function load() {
+      try {
+        const rawText = localStorage.getItem(STORAGE_KEY);
+        if (rawText) {
+          state = sanitizeAppState(JSON.parse(rawText));
+        } else {
+          state = createDefaultAppState();
+          persist();
+        }
+      } catch (err) {
+        console.error('讀取本機 AppState 失敗，已改用預設值：', err);
+        state = createDefaultAppState();
+      }
+      return state;
+    }
+
+    function persist() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        console.error('寫入 localStorage 失敗：', err);
+      }
+    }
+
+    function getState() {
+      return state;
+    }
+
+    function update(updater, options = {}) {
+      const { touchTimestamp = true } = options;
+      updater(state);
+      if (touchTimestamp) {
+        state.updatedAt = new Date().toISOString();
+      }
+      persist();
+      listeners.forEach((fn) => fn(state));
+    }
+
+    function replaceState(nextRawState) {
+      state = sanitizeAppState(nextRawState);
+      state.updatedAt = new Date().toISOString();
+      persist();
+      listeners.forEach((fn) => fn(state));
+    }
+
+    function reset() {
+      state = createDefaultAppState();
+      persist();
+      listeners.forEach((fn) => fn(state));
+    }
+
+    function subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
+
+    return { load, getState, update, replaceState, reset, subscribe };
+  })();
+
+  /* ==========================================================================
+   * 3. 雲端同步預留介面（CloudSyncAdapter）
+   * ========================================================================== */
+  const CloudSyncAdapter = {
+    providerName: 'NotConfigured',
+    endpointUrl: null,
+
+    async pushToCloud(appState) {
+      return {
+        ok: false,
+        syncedAt: null,
+        reason: `CloudSyncAdapter 尚未設定遠端端點（local updatedAt: ${appState?.updatedAt || 'N/A'}）`
+      };
+    },
+
+    async pullFromCloud() {
+      return {
+        ok: false,
+        remoteState: null,
+        reason: 'CloudSyncAdapter 尚未設定遠端端點'
+      };
+    },
+
+    getStatus() {
+      return {
+        configured: Boolean(this.endpointUrl),
+        provider: this.providerName
+      };
+    }
+  };
+
+  /* ==========================================================================
+   * 4. 輸入控制模組（inputModule）
+   * ========================================================================== */
+  const inputModule = (() => {
+    const customInputs = new Map();
+
+    function dispatchAction(actionType, payload) {
+      switch (actionType) {
+        case 'SET_ROOT':
+          StateStore.update((s) => {
+            s.chord.rootPc = ((Number(payload) || 0) % 12 + 12) % 12;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'STEP_CIRCLE_OF_FIFTHS':
+          StateStore.update((s) => {
+            s.chord.rootPc = MusicTheory.stepCircleOfFifths(s.chord.rootPc, Number(payload) || 1);
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'SET_TRIAD_TYPE':
+          StateStore.update((s) => {
+            s.chord.triadType = String(payload);
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'SET_DISPLAY_MODE':
+          StateStore.update((s) => {
+            s.display.mode = payload === 'degree' ? 'degree' : 'note';
+          });
+          break;
+        case 'SET_ACCIDENTAL_PREF':
+          StateStore.update((s) => {
+            s.display.accidentalPref = String(payload);
+          });
+          break;
+        case 'TOGGLE_CIRCLE_OF_FIFTHS':
+          StateStore.update((s) => {
+            s.display.showCircleOfFifths =
+              typeof payload === 'boolean' ? payload : !s.display.showCircleOfFifths;
+          });
+          break;
+        case 'SET_MAX_FRETS':
+          StateStore.update((s) => {
+            const prevTotal = s.fretboard.maxFrets;
+            const nextTotal = Number(payload) === 22 ? 22 : 15;
+            const wasFullRange = s.filters.minFret === 0 && s.filters.maxFret === prevTotal;
+            s.fretboard.maxFrets = nextTotal;
+            if (wasFullRange) {
+              s.filters.minFret = 0;
+              s.filters.maxFret = nextTotal;
+            } else {
+              const clamped = clampFretRange(s.filters.minFret, s.filters.maxFret, nextTotal);
+              s.filters.minFret = clamped.minFret;
+              s.filters.maxFret = clamped.maxFret;
+            }
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'SET_STRING_SET':
+          StateStore.update((s) => {
+            if (payload === 'all' || MusicTheory.STRING_SETS[payload]) {
+              s.filters.stringSet = payload;
+              s.voicing.stepIndex = 0;
+            }
+          });
+          break;
+        case 'SET_INVERSION':
+          StateStore.update((s) => {
+            if (payload === 'all' || MusicTheory.INVERSIONS[payload]) {
+              s.filters.inversion = payload;
+              s.voicing.stepIndex = 0;
+            }
+          });
+          break;
+        case 'SET_FRET_RANGE':
+          StateStore.update((s) => {
+            const total = s.fretboard.maxFrets;
+            const { minFret, maxFret } = clampFretRange(payload.minFret, payload.maxFret, total);
+            s.filters.minFret = minFret;
+            s.filters.maxFret = maxFret;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'NUDGE_MIN_FRET':
+          StateStore.update((s) => {
+            const total = s.fretboard.maxFrets;
+            const nextMin = Math.max(0, Math.min(total, s.filters.minFret + Number(payload)));
+            const nextMax = Math.max(nextMin, s.filters.maxFret);
+            s.filters.minFret = nextMin;
+            s.filters.maxFret = nextMax;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'NUDGE_MAX_FRET':
+          StateStore.update((s) => {
+            const total = s.fretboard.maxFrets;
+            const nextMax = Math.max(0, Math.min(total, s.filters.maxFret + Number(payload)));
+            const nextMin = Math.min(s.filters.minFret, nextMax);
+            s.filters.minFret = nextMin;
+            s.filters.maxFret = nextMax;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'TOGGLE_TRAVERSAL':
+          StateStore.update((s) => {
+            s.voicing.traversalEnabled =
+              typeof payload === 'boolean' ? payload : !s.voicing.traversalEnabled;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'SET_VOICING_DIRECTION':
+          StateStore.update((s) => {
+            if (['up', 'down', 'up-down'].includes(payload)) {
+              s.voicing.direction = payload;
+              s.voicing.stepIndex = 0;
+            }
+          });
+          break;
+        case 'SET_VOICING_VIEW_STYLE':
+          StateStore.update((s) => {
+            s.voicing.viewStyle = payload === 'step' ? 'step' : 'all';
+          });
+          break;
+        case 'SET_VOICING_STEP_INDEX':
+          StateStore.update((s) => {
+            s.voicing.stepIndex = Math.max(0, Number(payload) || 0);
+          });
+          break;
+        case 'SET_AUTOPLAY_MS':
+          StateStore.update((s) => {
+            const ms = Number(payload);
+            s.voicing.autoplayMs = [1500, 2500, 4000].includes(ms) ? ms : 2500;
+          });
+          break;
+        case 'SET_ACTIVE_TAB':
+          StateStore.update(
+            (s) => {
+              s.ui.activeTab = String(payload);
+            },
+            { touchTimestamp: false }
+          );
+          break;
+        default:
+          console.warn('未知的輸入動作：', actionType);
+      }
+    }
+
+    function registerCustomInput(name, initializer) {
+      if (!name || typeof initializer !== 'function') return false;
+      customInputs.set(name, initializer({ dispatchAction, getState: StateStore.getState }));
+      return true;
+    }
+
+    return {
+      dispatchAction,
+      registerCustomInput,
+      listRegisteredInputs: () => Array.from(customInputs.keys())
+    };
+  })();
+
+  /* ==========================================================================
+   * 5. SVG 五度圈渲染器（CircleOfFifthsRenderer）
+   * ========================================================================== */
+  const CircleOfFifthsRenderer = (() => {
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function createEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+      return el;
+    }
+
+    function polarToCartesian(cx, cy, radius, angleDeg) {
+      const rad = (angleDeg * Math.PI) / 180;
+      return {
+        x: cx + radius * Math.cos(rad),
+        y: cy + radius * Math.sin(rad)
+      };
+    }
+
+    function describeRingWedge(cx, cy, rInner, rOuter, startDeg, endDeg) {
+      const p1 = polarToCartesian(cx, cy, rOuter, startDeg);
+      const p2 = polarToCartesian(cx, cy, rOuter, endDeg);
+      const p3 = polarToCartesian(cx, cy, rInner, endDeg);
+      const p4 = polarToCartesian(cx, cy, rInner, startDeg);
+
+      return [
+        `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+        `A ${rOuter} ${rOuter} 0 0 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+        `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+        `A ${rInner} ${rInner} 0 0 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+        'Z'
+      ].join(' ');
+    }
+
+    function render(containerEl, triad, onSelectRoot) {
+      const size = 280;
+      const cx = size / 2;
+      const cy = size / 2;
+      const outerR = 132;
+      const midR = 88;
+      const innerR = 54;
+
+      const svg = createEl('svg', {
+        viewBox: `0 0 ${size} ${size}`,
+        class: 'circle-svg',
+        role: 'group',
+        'aria-label': '五度圈主音選擇轉盤'
+      });
+
+      const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
+
+      MusicTheory.CIRCLE_OF_FIFTHS.forEach((entry, idx) => {
+        const centerDeg = -90 + idx * 30;
+        const startDeg = centerDeg - 15;
+        const endDeg = centerDeg + 15;
+
+        const isActive = entry.pc === triad.rootPc;
+        const isNeighbor =
+          activeIdx !== -1 &&
+          (idx === (activeIdx + 1) % 12 || idx === (activeIdx + 11) % 12);
+
+        const wedgeGroup = createEl('g', {
+          class: 'cof-wedge',
+          role: 'button',
+          tabindex: '0',
+          'aria-label': `選擇主音 ${entry.majorLabel}（關係小調 ${entry.minorLabel}）`,
+          'aria-pressed': String(isActive)
+        });
+
+        wedgeGroup.appendChild(
+          createEl('path', {
+            d: describeRingWedge(cx, cy, midR, outerR, startDeg, endDeg),
+            fill: isActive ? '#ef4444' : isNeighbor ? '#1e324a' : '#1b263b',
+            stroke: isActive ? '#fecaca' : isNeighbor ? '#38bdf8' : '#0f172a',
+            'stroke-width': isActive ? 2.2 : 1.5,
+            class: 'cof-outer-path'
+          })
+        );
+
+        wedgeGroup.appendChild(
+          createEl('path', {
+            d: describeRingWedge(cx, cy, innerR, midR - 2, startDeg, endDeg),
+            fill: isActive ? 'rgba(239, 68, 68, 0.22)' : '#111a2c',
+            stroke: '#0f172a',
+            'stroke-width': 1.2
+          })
+        );
+
+        const outerLabelPos = polarToCartesian(cx, cy, (midR + outerR) / 2, centerDeg);
+        const outerText = createEl('text', {
+          x: outerLabelPos.x.toFixed(2),
+          y: (outerLabelPos.y + 5).toFixed(2),
+          'text-anchor': 'middle',
+          fill: isActive ? '#ffffff' : isNeighbor ? '#e0f2fe' : '#e2e8f0',
+          'font-size': entry.majorLabel.length > 3 ? 11.5 : 14.5,
+          'font-weight': 800,
+          'pointer-events': 'none'
+        });
+        outerText.textContent = entry.majorLabel;
+        wedgeGroup.appendChild(outerText);
+
+        const innerLabelPos = polarToCartesian(cx, cy, (innerR + midR - 2) / 2, centerDeg);
+        const innerText = createEl('text', {
+          x: innerLabelPos.x.toFixed(2),
+          y: (innerLabelPos.y + 4).toFixed(2),
+          'text-anchor': 'middle',
+          fill: isActive ? '#fecaca' : '#94a3b8',
+          'font-size': 10.5,
+          'font-weight': isActive ? 700 : 500,
+          'pointer-events': 'none'
+        });
+        innerText.textContent = entry.minorLabel;
+        wedgeGroup.appendChild(innerText);
+
+        const handleSelect = () => {
+          if (typeof onSelectRoot === 'function') onSelectRoot(entry.pc);
+        };
+
+        wedgeGroup.addEventListener('click', handleSelect);
+        wedgeGroup.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleSelect();
+          }
+        });
+
+        svg.appendChild(wedgeGroup);
+      });
+
+      svg.appendChild(
+        createEl('circle', {
+          cx,
+          cy,
+          r: innerR - 3,
+          fill: '#0f172a',
+          stroke: '#334155',
+          'stroke-width': 1.5
+        })
+      );
+
+      const centerChord = createEl('text', {
+        x: cx,
+        y: cy - 3,
+        'text-anchor': 'middle',
+        fill: '#f8fafc',
+        'font-size': triad.shortSymbol.length > 4 ? 17 : 20,
+        'font-weight': 800
+      });
+      centerChord.textContent = triad.shortSymbol;
+      svg.appendChild(centerChord);
+
+      const centerSub = createEl('text', {
+        x: cx,
+        y: cy + 16,
+        'text-anchor': 'middle',
+        fill: '#94a3b8',
+        'font-size': 11,
+        'font-weight': 600
+      });
+      centerSub.textContent = triad.type.nameZh;
+      svg.appendChild(centerSub);
+
+      containerEl.innerHTML = '';
+      containerEl.appendChild(svg);
+    }
+
+    return { render };
+  })();
+
+  /* ==========================================================================
+   * 6. 響應式 SVG 6 弦吉他指板渲染器（FretboardRenderer）
+   *    支援：弦組過濾淡化(0.12)、把位範圍框選色塊、轉位指型細線連接、Up & Down 步進聚焦
+   * ========================================================================== */
+  const FretboardRenderer = (() => {
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const SINGLE_INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
+    const DOUBLE_INLAY_FRETS = new Set([12]);
+    const ACCENT_FRET_NUMBERS = new Set([0, 3, 5, 7, 9, 12, 15, 17, 19, 21]);
+    const DIMMED_OPACITY = 0.12;
+
+    const ROLE_STYLES = {
+      root: { fill: '#ef4444', stroke: '#fecaca', text: '#ffffff' },
+      third: { fill: '#0ea5e9', stroke: '#bae6fd', text: '#ffffff' },
+      fifth: { fill: '#f59e0b', stroke: '#fef08a', text: '#0f172a' }
+    };
+
+    const INVERSION_LINE_COLORS = {
+      root: '#fca5a5',
+      first: '#7dd3fc',
+      second: '#fde68a'
+    };
+
+    function createEl(tag, attrs = {}) {
+      const el = document.createElementNS(SVG_NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+      return el;
+    }
+
+    function render(containerEl, triad, options) {
+      const {
+        totalFrets,
+        displayMode,
+        filters,
+        voicingState,
+        allMatchedVoicings,
+        inRangeVoicings,
+        activeVoicingId,
+        selectedCellKey,
+        onNoteTap,
+        onVoicingTap
+      } = options;
+
+      const hasStringSetFilter = filters.stringSet !== 'all';
+      const hasInversionFilter = filters.inversion !== 'all';
+      const hasFretRangeBox = filters.minFret > 0 || filters.maxFret < totalFrets;
+      const isTraversalMode = Boolean(voicingState.traversalEnabled);
+      const shouldDrawShapeLines = hasStringSetFilter || hasInversionFilter || isTraversalMode;
+
+      const activeStringSet = new Set(
+        hasStringSetFilter
+          ? (MusicTheory.STRING_SETS[filters.stringSet]?.strings || [1, 2, 3])
+          : [1, 2, 3, 4, 5, 6]
+      );
+
+      // 幾何尺寸配置
+      const labelColWidth = 54;
+      const openColWidth = 58;
+      const nutWidth = 8;
+      const fretWidth = totalFrets === 22 ? 68 : 70;
+      const rightPad = 24;
+      const topPad = isTraversalMode || hasFretRangeBox || shouldDrawShapeLines ? 42 : 24;
+      const bottomNumHeight = 34;
+      const stringGap = 44;
+
+      const boardTop = topPad;
+      const boardHeight = stringGap * 5 + 36;
+      const firstStringY = boardTop + 18;
+      const nutX = labelColWidth + openColWidth;
+      const boardStartX = nutX + nutWidth;
+      const boardWidth = totalFrets * fretWidth;
+
+      const totalWidth = boardStartX + boardWidth + rightPad;
+      const totalHeight = boardTop + boardHeight + bottomNumHeight;
+
+      const getFretCenterX = (fret) =>
+        fret === 0
+          ? labelColWidth + openColWidth / 2
+          : boardStartX + fret * fretWidth - fretWidth / 2;
+
+      const getFretLeftEdge = (fret) =>
+        fret === 0 ? labelColWidth : boardStartX + (fret - 1) * fretWidth;
+
+      const getFretRightEdge = (fret) =>
+        fret === 0 ? nutX : boardStartX + fret * fretWidth;
+
+      const getStringY = (stringNumber) => firstStringY + (stringNumber - 1) * stringGap;
+
+      const svg = createEl('svg', {
+        viewBox: `0 0 ${totalWidth} ${totalHeight}`,
+        class: 'fretboard-svg',
+        role: 'img',
+        'aria-label': `${triad.displayName} 吉他指板圖（0 至 ${totalFrets} 格）`
+      });
+
+      // 漸層定義
+      const defs = createEl('defs');
+      const woodGrad = createEl('linearGradient', { id: 'fb-wood-grad', x1: '0%', y1: '0%', x2: '0%', y2: '100%' });
+      woodGrad.appendChild(createEl('stop', { offset: '0%', 'stop-color': '#231e1b' }));
+      woodGrad.appendChild(createEl('stop', { offset: '50%', 'stop-color': '#1b1715' }));
+      woodGrad.appendChild(createEl('stop', { offset: '100%', 'stop-color': '#241f1c' }));
+      defs.appendChild(woodGrad);
+
+      const nutGrad = createEl('linearGradient', { id: 'fb-nut-grad', x1: '0%', y1: '0%', x2: '100%', y2: '0%' });
+      nutGrad.appendChild(createEl('stop', { offset: '0%', 'stop-color': '#cbd5e1' }));
+      nutGrad.appendChild(createEl('stop', { offset: '50%', 'stop-color': '#f8fafc' }));
+      nutGrad.appendChild(createEl('stop', { offset: '100%', 'stop-color': '#94a3b8' }));
+      defs.appendChild(nutGrad);
+      svg.appendChild(defs);
+
+      // 開放弦區背景
+      svg.appendChild(
+        createEl('rect', {
+          x: labelColWidth,
+          y: boardTop,
+          width: openColWidth,
+          height: boardHeight,
+          rx: 8,
+          fill: '#131d30',
+          stroke: '#273549',
+          'stroke-width': 1
+        })
+      );
+
+      // 指板主底板
+      svg.appendChild(
+        createEl('rect', {
+          x: nutX,
+          y: boardTop,
+          width: nutWidth + boardWidth,
+          height: boardHeight,
+          rx: 6,
+          fill: 'url(#fb-wood-grad)',
+          stroke: '#3c342e',
+          'stroke-width': 1.5
+        })
+      );
+
+      // 弦組過濾背景高亮帶
+      if (hasStringSetFilter) {
+        const setNums = MusicTheory.STRING_SETS[filters.stringSet].strings;
+        const minStrY = getStringY(Math.min(...setNums)) - 17;
+        const maxStrY = getStringY(Math.max(...setNums)) + 17;
+        svg.appendChild(
+          createEl('rect', {
+            x: labelColWidth + 2,
+            y: minStrY,
+            width: openColWidth + nutWidth + boardWidth - 4,
+            height: maxStrY - minStrY,
+            rx: 6,
+            fill: 'rgba(167, 139, 250, 0.08)',
+            stroke: 'rgba(167, 139, 250, 0.28)',
+            'stroke-width': 1
+          })
+        );
+      }
+
+      // 把位範圍框選半透明色塊與邊框
+      if (hasFretRangeBox) {
+        const boxX = getFretLeftEdge(filters.minFret);
+        const boxRight = getFretRightEdge(filters.maxFret);
+        const boxW = Math.max(24, boxRight - boxX);
+
+        svg.appendChild(
+          createEl('rect', {
+            x: boxX,
+            y: boardTop - 2,
+            width: boxW,
+            height: boardHeight + 4,
+            rx: 7,
+            fill: 'rgba(56, 189, 248, 0.11)',
+            stroke: '#38bdf8',
+            'stroke-width': 2,
+            'stroke-dasharray': '6 4'
+          })
+        );
+
+        // 若頂部無指型膠囊標籤時，於框選上方顯示把位區間文字避免重疊
+        const willShowTopPills =
+          shouldDrawShapeLines &&
+          (isTraversalMode || hasStringSetFilter) &&
+          inRangeVoicings.length > 0;
+        if (!willShowTopPills) {
+          const rangeLabel = createEl('text', {
+            x: boxX + boxW / 2,
+            y: boardTop - 12,
+            'text-anchor': 'middle',
+            fill: '#7dd3fc',
+            'font-size': 12.5,
+            'font-weight': 700
+          });
+          rangeLabel.textContent = `把位區間：第 ${filters.minFret}–${filters.maxFret} 格`;
+          svg.appendChild(rangeLabel);
+        }
+      }
+
+      // 上弦枕（Nut）
+      svg.appendChild(
+        createEl('rect', {
+          x: nutX,
+          y: boardTop,
+          width: nutWidth,
+          height: boardHeight,
+          fill: 'url(#fb-nut-grad)'
+        })
+      );
+
+      // 琴衍與品記圓點
+      const midBoardY = boardTop + boardHeight / 2;
+      for (let fret = 1; fret <= totalFrets; fret++) {
+        const fretX = boardStartX + fret * fretWidth;
+        const fretCenterX = fretX - fretWidth / 2;
+        const inFretBox = fret >= filters.minFret && fret <= filters.maxFret;
+
+        svg.appendChild(
+          createEl('line', {
+            x1: fretX,
+            y1: boardTop + 1,
+            x2: fretX,
+            y2: boardTop + boardHeight - 1,
+            stroke: fret === 12 ? '#94a3b8' : '#64748b',
+            'stroke-width': fret === 12 ? 2.8 : 2,
+            opacity: hasFretRangeBox && !inFretBox ? 0.45 : 1
+          })
+        );
+
+        if (SINGLE_INLAY_FRETS.has(fret)) {
+          svg.appendChild(
+            createEl('circle', {
+              cx: fretCenterX,
+              cy: midBoardY,
+              r: 7.5,
+              fill: '#94a3b8',
+              opacity: 0.25
+            })
+          );
+        } else if (DOUBLE_INLAY_FRETS.has(fret)) {
+          svg.appendChild(
+            createEl('circle', {
+              cx: fretCenterX,
+              cy: firstStringY + stringGap * 1.5,
+              r: 7.5,
+              fill: '#cbd5e1',
+              opacity: 0.3
+            })
+          );
+          svg.appendChild(
+            createEl('circle', {
+              cx: fretCenterX,
+              cy: firstStringY + stringGap * 3.5,
+              r: 7.5,
+              fill: '#cbd5e1',
+              opacity: 0.3
+            })
+          );
+        }
+      }
+
+      // 格數編號（0 ～ totalFrets）
+      const fretNumY = boardTop + boardHeight + 23;
+      for (let fret = 0; fret <= totalFrets; fret++) {
+        const cx = getFretCenterX(fret);
+        const isAccent = ACCENT_FRET_NUMBERS.has(fret);
+        const inRange = fret >= filters.minFret && fret <= filters.maxFret;
+
+        const numText = createEl('text', {
+          x: cx,
+          y: fretNumY,
+          'text-anchor': 'middle',
+          fill: hasFretRangeBox
+            ? inRange
+              ? '#7dd3fc'
+              : '#475569'
+            : isAccent
+              ? '#e2e8f0'
+              : '#64748b',
+          'font-size': isAccent || (hasFretRangeBox && inRange) ? 14 : 12.5,
+          'font-weight': isAccent || (hasFretRangeBox && inRange) ? 700 : 500
+        });
+        numText.textContent = String(fret);
+        svg.appendChild(numText);
+      }
+
+      // 繪製 6 條弦（選定特定弦組時，其餘弦淡化至 opacity 0.12）
+      MusicTheory.STANDARD_STRINGS.forEach((strInfo) => {
+        const y = getStringY(strInfo.stringNumber);
+        const isInSet = activeStringSet.has(strInfo.stringNumber);
+
+        const strLabel = createEl('text', {
+          x: labelColWidth - 12,
+          y: y + 5,
+          'text-anchor': 'end',
+          fill: isInSet ? '#cbd5e1' : '#94a3b8',
+          opacity: isInSet ? 1 : DIMMED_OPACITY + 0.13,
+          'font-size': 13.5,
+          'font-weight': 700
+        });
+        strLabel.textContent = `${strInfo.stringNumber} ${strInfo.label}`;
+        svg.appendChild(strLabel);
+
+        svg.appendChild(
+          createEl('line', {
+            x1: labelColWidth + 4,
+            y1: y,
+            x2: boardStartX + boardWidth,
+            y2: y,
+            stroke: strInfo.stringNumber >= 4 ? '#b8a99a' : '#cbd5e1',
+            'stroke-width': strInfo.gauge,
+            opacity: isInSet ? 0.88 : DIMMED_OPACITY
+          })
+        );
+      });
+
+      // 計算哪些 Close Voicing 指型與音點應高亮呈現
+      const isStepFocus = isTraversalMode && voicingState.viewStyle === 'step';
+      const highlightedCellKeys = new Set();
+      const focusedCellKeys = new Set();
+      const cellToVoicingMap = new Map();
+
+      if (shouldDrawShapeLines) {
+        inRangeVoicings.forEach((shape) => {
+          const isFocusedShape = isTraversalMode && shape.id === activeVoicingId;
+          const isShapeHighlighted = !isStepFocus || isFocusedShape;
+
+          shape.notes.forEach((n) => {
+            const key = `${n.stringNumber}-${n.fret}`;
+            if (isFocusedShape) {
+              focusedCellKeys.add(key);
+              cellToVoicingMap.set(key, shape);
+            } else if (!cellToVoicingMap.has(key)) {
+              cellToVoicingMap.set(key, shape);
+            }
+            if (isShapeHighlighted) {
+              highlightedCellKeys.add(key);
+            }
+          });
+        });
+      }
+
+      // 繪製 Close Voicing 三音連線層（置於音點之下、弦線之上）
+      if (shouldDrawShapeLines) {
+        const linesLayer = createEl('g', { class: 'voicing-lines-layer' });
+
+        // 先畫區間外或非聚焦的淡化連線，再畫高亮與聚焦連線，避免遮擋
+        const sortedForDraw = [...allMatchedVoicings].sort((a, b) => {
+          const score = (s) => {
+            if (isTraversalMode && s.id === activeVoicingId) return 3;
+            if (s.inFretRange && !isStepFocus) return 2;
+            return 1;
+          };
+          return score(a) - score(b);
+        });
+
+        sortedForDraw.forEach((shape) => {
+          const isFocused = isTraversalMode && shape.id === activeVoicingId;
+          const isActiveInView = shape.inFretRange && (!isStepFocus || isFocused);
+          const pointsStr = shape.notes
+            .map((n) => `${getFretCenterX(n.fret).toFixed(1)},${getStringY(n.stringNumber).toFixed(1)}`)
+            .join(' ');
+
+          const lineColor = isFocused
+            ? '#c4b5fd'
+            : INVERSION_LINE_COLORS[shape.inversion.id] || '#94a3b8';
+
+          linesLayer.appendChild(
+            createEl('polyline', {
+              points: pointsStr,
+              fill: 'none',
+              stroke: lineColor,
+              'stroke-width': isFocused ? 4.2 : 2.8,
+              'stroke-linecap': 'round',
+              'stroke-linejoin': 'round',
+              opacity: isFocused ? 0.92 : isActiveInView ? 0.62 : DIMMED_OPACITY
+            })
+          );
+        });
+
+        // 頂部把位標籤與方向箭頭（開啟 Up & Down 步進，或單一弦組時清楚顯示指型轉位名稱）
+        const showAllPills =
+          inRangeVoicings.length > 0 &&
+          (hasStringSetFilter || (isTraversalMode && inRangeVoicings.length <= 8));
+
+        if (showAllPills) {
+          const centers = inRangeVoicings.map((v) => {
+            const xs = v.notes.map((n) => getFretCenterX(n.fret));
+            return (Math.min(...xs) + Math.max(...xs)) / 2;
+          });
+
+          if (isTraversalMode && hasStringSetFilter) {
+            for (let i = 0; i < centers.length - 1; i++) {
+              const midX = (centers[i] + centers[i + 1]) / 2;
+              const arrowSymbol =
+                voicingState.direction === 'up'
+                  ? '→'
+                  : voicingState.direction === 'down'
+                    ? '←'
+                    : '⇄';
+              const arrowText = createEl('text', {
+                x: midX,
+                y: 23,
+                'text-anchor': 'middle',
+                fill: '#a78bfa',
+                'font-size': 14.5,
+                'font-weight': 800,
+                opacity: 0.8
+              });
+              arrowText.textContent = arrowSymbol;
+              linesLayer.appendChild(arrowText);
+            }
+          }
+
+          const totalCount = inRangeVoicings.length;
+          inRangeVoicings.forEach((shape, idx) => {
+            const isFocused = isTraversalMode && shape.id === activeVoicingId;
+            const isDimmedPill = isStepFocus && !isFocused;
+            const centerX = centers[idx];
+            const displayNum =
+              isTraversalMode && voicingState.direction === 'down'
+                ? totalCount - idx
+                : idx + 1;
+            const shortInv =
+              shape.inversion.id === 'root'
+                ? '原位'
+                : shape.inversion.id === 'first'
+                  ? '一轉'
+                  : '二轉';
+            const pillLabel = isTraversalMode ? `#${displayNum} ${shortInv}` : shortInv;
+            const pillWidth = isTraversalMode ? 68 : 48;
+
+            const tagGroup = createEl('g', {
+              opacity: isDimmedPill ? 0.25 : 1,
+              cursor: isTraversalMode ? 'pointer' : 'default'
+            });
+
+            tagGroup.appendChild(
+              createEl('rect', {
+                x: centerX - pillWidth / 2,
+                y: 6,
+                width: pillWidth,
+                height: 23,
+                rx: 11.5,
+                fill: isFocused ? '#7c3aed' : '#1e293b',
+                stroke: isFocused ? '#ddd6fe' : '#475569',
+                'stroke-width': isFocused ? 1.8 : 1.1
+              })
+            );
+
+            const tagText = createEl('text', {
+              x: centerX,
+              y: 21.5,
+              'text-anchor': 'middle',
+              fill: isFocused ? '#ffffff' : '#cbd5e1',
+              'font-size': 11.5,
+              'font-weight': 700,
+              'pointer-events': 'none'
+            });
+            tagText.textContent = pillLabel;
+            tagGroup.appendChild(tagText);
+
+            if (isTraversalMode) {
+              tagGroup.addEventListener('click', () => {
+                if (typeof onVoicingTap === 'function') onVoicingTap(idx);
+              });
+            }
+
+            linesLayer.appendChild(tagGroup);
+          });
+        } else if (isTraversalMode) {
+          // 全部弦組且把位較多時，僅於當前聚焦指型頂部顯示單一清晰標籤避免重疊
+          const activeShape = inRangeVoicings.find((v) => v.id === activeVoicingId);
+          if (activeShape) {
+            const xs = activeShape.notes.map((n) => getFretCenterX(n.fret));
+            const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+            const pillLabel = `${activeShape.stringSetId}弦 · ${activeShape.inversion.nameZh}`;
+            const pillWidth = 112;
+
+            linesLayer.appendChild(
+              createEl('rect', {
+                x: centerX - pillWidth / 2,
+                y: 6,
+                width: pillWidth,
+                height: 23,
+                rx: 11.5,
+                fill: '#7c3aed',
+                stroke: '#ddd6fe',
+                'stroke-width': 1.8
+              })
+            );
+            const tagText = createEl('text', {
+              x: centerX,
+              y: 21.5,
+              'text-anchor': 'middle',
+              fill: '#ffffff',
+              'font-size': 11.5,
+              'font-weight': 700
+            });
+            tagText.textContent = pillLabel;
+            linesLayer.appendChild(tagText);
+          }
+        }
+
+        svg.appendChild(linesLayer);
+      }
+
+      // 繪製音點層：依據弦組、把位範圍、轉位指型與單步聚焦決定高亮或淡化 (opacity: 0.12)
+      const notesLayer = createEl('g', { class: 'fret-notes-layer' });
+
+      MusicTheory.STANDARD_STRINGS.forEach((strInfo) => {
+        const isInStringSet = activeStringSet.has(strInfo.stringNumber);
+
+        for (let fret = 0; fret <= totalFrets; fret++) {
+          const pc = (strInfo.openPc + fret) % 12;
+          const tone = triad.toneByPc.get(pc);
+          if (!tone) continue;
+
+          const cellKey = `${strInfo.stringNumber}-${fret}`;
+          const isInFretRange = fret >= filters.minFret && fret <= filters.maxFret;
+
+          // 決定該音點是否高亮
+          const isHighlighted = shouldDrawShapeLines
+            ? highlightedCellKeys.has(cellKey)
+            : isInStringSet && isInFretRange;
+
+          const isFocusedNote = focusedCellKeys.has(cellKey);
+          const isSelected = selectedCellKey === cellKey;
+          const style = ROLE_STYLES[tone.role];
+          const labelText = displayMode === 'degree' ? tone.degree : tone.noteName;
+          const isOpenString = fret === 0;
+          const cx = getFretCenterX(fret);
+          const cy = getStringY(strInfo.stringNumber);
+
+          const group = createEl('g', {
+            class: 'fret-note-group',
+            tabindex: isHighlighted ? '0' : '-1',
+            role: 'button',
+            opacity: isHighlighted ? 1 : DIMMED_OPACITY,
+            'aria-label': `第 ${strInfo.stringNumber} 弦第 ${fret} 格：${tone.noteName}（${tone.roleName} ${tone.degree}）`
+          });
+
+          if (isSelected || isFocusedNote) {
+            group.appendChild(
+              createEl('circle', {
+                cx,
+                cy,
+                r: 21,
+                fill: 'none',
+                stroke: isSelected ? '#ffffff' : '#c4b5fd',
+                'stroke-width': isSelected ? 2.2 : 1.9,
+                opacity: 0.92
+              })
+            );
+          }
+
+          group.appendChild(
+            createEl('circle', {
+              cx,
+              cy,
+              r: 16.5,
+              fill: isOpenString ? '#0f172a' : style.fill,
+              stroke: isOpenString ? style.fill : style.stroke,
+              'stroke-width': isOpenString ? 3.5 : 2,
+              class: 'note-circle'
+            })
+          );
+
+          const textEl = createEl('text', {
+            x: cx,
+            y: cy + 5,
+            'text-anchor': 'middle',
+            fill: isOpenString ? style.stroke : style.text,
+            'font-size': labelText.length >= 2 ? 13 : 14.5,
+            'font-weight': 800,
+            'pointer-events': 'none'
+          });
+          textEl.textContent = labelText;
+          group.appendChild(textEl);
+
+          const triggerSelect = () => {
+            const matchedShape = cellToVoicingMap.get(cellKey) || null;
+            if (isTraversalMode && matchedShape) {
+              const matchedIdx = inRangeVoicings.findIndex((v) => v.id === matchedShape.id);
+              if (matchedIdx !== -1 && typeof onVoicingTap === 'function') {
+                onVoicingTap(matchedIdx, false);
+              }
+            }
+            if (typeof onNoteTap === 'function') {
+              onNoteTap({
+                cellKey,
+                stringNumber: strInfo.stringNumber,
+                stringLabel: strInfo.label,
+                fret,
+                tone,
+                voicing: matchedShape
+              });
+            }
+          };
+
+          group.addEventListener('click', triggerSelect);
+          group.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              triggerSelect();
+            }
+          });
+
+          notesLayer.appendChild(group);
+        }
+      });
+
+      svg.appendChild(notesLayer);
+      containerEl.innerHTML = '';
+      containerEl.appendChild(svg);
+
+      // 回傳聚焦把位的水平比例（供 0-22 格模式平滑捲動）
+      const activeShape = isTraversalMode
+        ? inRangeVoicings.find((v) => v.id === activeVoicingId)
+        : null;
+      if (activeShape) {
+        const avgX =
+          activeShape.notes.reduce((sum, n) => sum + getFretCenterX(n.fret), 0) /
+          activeShape.notes.length;
+        return { focusRatio: avgX / totalWidth };
+      }
+      if (hasFretRangeBox) {
+        const midRangeX =
+          (getFretLeftEdge(filters.minFret) + getFretRightEdge(filters.maxFret)) / 2;
+        return { focusRatio: midRangeX / totalWidth };
+      }
+      return { focusRatio: null };
+    }
+
+    return { render };
+  })();
+
+  /* ==========================================================================
+   * 7. 應用程式主控制器
+   * ========================================================================== */
+  const elNetworkStatus = document.getElementById('network-status');
+  const elNetworkStatusText = document.getElementById('network-status-text');
+  const elBtnToggleCircle = document.getElementById('btn-toggle-circle');
+  const elBtnToggleTraversal = document.getElementById('btn-toggle-traversal');
+  const elBtnCloseCircle = document.getElementById('btn-close-circle');
+  const elBtnCircleCcw = document.getElementById('btn-circle-ccw');
+  const elBtnCircleCw = document.getElementById('btn-circle-cw');
+  const elPracticeLayout = document.getElementById('practice-layout');
+  const elCirclePanel = document.getElementById('circle-panel');
+  const elCircleStage = document.getElementById('circle-stage');
+
+  const elRootSelector = document.getElementById('root-selector');
+  const elBtnPresetFull = document.getElementById('btn-preset-full');
+  const elBtnMinDec = document.getElementById('btn-min-dec');
+  const elBtnMinInc = document.getElementById('btn-min-inc');
+  const elBtnMaxDec = document.getElementById('btn-max-dec');
+  const elBtnMaxInc = document.getElementById('btn-max-inc');
+  const elLabelMinFret = document.getElementById('label-min-fret');
+  const elLabelMaxFret = document.getElementById('label-max-fret');
+
+  const elCloseVoicingBar = document.getElementById('close-voicing-bar');
+  const elBtnVoicingPrev = document.getElementById('btn-voicing-prev');
+  const elBtnVoicingNext = document.getElementById('btn-voicing-next');
+  const elBtnVoicingAutoplay = document.getElementById('btn-voicing-autoplay');
+  const elVoicingStepLabel = document.getElementById('voicing-step-label');
+
+  const elChordTitle = document.getElementById('chord-title');
+  const elChordFormula = document.getElementById('chord-formula');
+  const elChordTonesLegend = document.getElementById('chord-tones-legend');
+  const elNoteInspector = document.getElementById('note-inspector');
+  const elFretboardScroll = document.getElementById('fretboard-scroll');
+  const elFretboardStage = document.getElementById('fretboard-stage');
+  const elFretboardModeHint = document.getElementById('fretboard-mode-hint');
+  const elScrollHint = document.getElementById('scroll-hint');
+
+  const elSelectAccidental = document.getElementById('select-accidental');
+  const elSelectAutoplayMs = document.getElementById('select-autoplay-ms');
+  const elSummaryChord = document.getElementById('summary-chord');
+  const elSummaryDisplay = document.getElementById('summary-display');
+  const elSummaryUpdatedAt = document.getElementById('summary-updated-at');
+  const elSummarySwStatus = document.getElementById('summary-sw-status');
+  const elSummaryLastBackup = document.getElementById('summary-last-backup');
+
+  const elBtnExportHeader = document.getElementById('btn-export-json');
+  const elBtnExportPanel = document.getElementById('btn-export-json-panel');
+  const elInputImport = document.getElementById('input-import-json');
+  const elBtnReset = document.getElementById('btn-reset-state');
+  const elToast = document.getElementById('toast');
+
+  const typeButtons = Array.from(document.querySelectorAll('.type-btn'));
+  const displayButtons = Array.from(document.querySelectorAll('.seg-btn[data-display]'));
+  const fretButtons = Array.from(document.querySelectorAll('.seg-btn[data-frets]'));
+  const stringSetButtons = Array.from(document.querySelectorAll('.seg-btn[data-stringset]'));
+  const inversionButtons = Array.from(document.querySelectorAll('.seg-btn[data-inversion]'));
+  const rangePresetButtons = Array.from(document.querySelectorAll('.seg-btn[data-range-preset]'));
+  const directionButtons = Array.from(document.querySelectorAll('.seg-btn[data-direction]'));
+  const viewStyleButtons = Array.from(document.querySelectorAll('.seg-btn[data-viewstyle]'));
+  const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+  const tabViews = Array.from(document.querySelectorAll('.tab-view'));
+
+  let selectedCellKey = null;
+  let toastTimer = null;
+  let autoplayTimer = null;
+  let lastAutoScrollKey = null;
+
+  function showToast(message) {
+    if (!elToast) return;
+    elToast.textContent = message;
+    elToast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      elToast.hidden = true;
+    }, 2600);
+  }
+
+  function formatDateTime(isoString) {
+    if (!isoString) return '尚未紀錄';
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return '尚未紀錄';
+    return d.toLocaleString('zh-TW', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+  }
+
+  function getFileTimestamp() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return (
+      `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+      `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    );
+  }
+
+  function stopAutoplay(silent = true) {
+    if (autoplayTimer) {
+      clearInterval(autoplayTimer);
+      autoplayTimer = null;
+    }
+    elBtnVoicingAutoplay.classList.remove('is-playing');
+    elBtnVoicingAutoplay.setAttribute('aria-pressed', 'false');
+    elBtnVoicingAutoplay.textContent = '▶ 自動步進';
+    if (!silent) showToast('已停止自動步進');
+  }
+
+  function getPracticeContext(state) {
+    const triad = MusicTheory.buildTriad(
+      state.chord.rootPc,
+      state.chord.triadType,
+      state.display.accidentalPref
+    );
+    const allMatchedVoicings = MusicTheory.findCloseVoicings(triad, {
+      stringSet: state.filters.stringSet,
+      inversion: state.filters.inversion,
+      totalFrets: state.fretboard.maxFrets,
+      minFret: state.filters.minFret,
+      maxFret: state.filters.maxFret
+    });
+    const inRangeVoicings = allMatchedVoicings.filter((v) => v.inFretRange);
+    const sequence = MusicTheory.buildTraversalSequence(inRangeVoicings, state.voicing.direction);
+    const safeStep = sequence.length > 0 ? state.voicing.stepIndex % sequence.length : 0;
+    const currentStepEntry = sequence[safeStep] || null;
+    const activeVoicing = currentStepEntry
+      ? inRangeVoicings[currentStepEntry.voicingIndex] || null
+      : null;
+
+    return {
+      triad,
+      allMatchedVoicings,
+      inRangeVoicings,
+      sequence,
+      safeStep,
+      currentStepEntry,
+      activeVoicing
+    };
+  }
+
+  function stepVoicing(delta) {
+    const state = StateStore.getState();
+    const { sequence } = getPracticeContext(state);
+    if (sequence.length === 0) return;
+
+    const nextStep = (state.voicing.stepIndex + delta + sequence.length) % sequence.length;
+    selectedCellKey = null;
+    inputModule.dispatchAction('SET_VOICING_STEP_INDEX', nextStep);
+  }
+
+  function toggleAutoplay() {
+    if (autoplayTimer) {
+      stopAutoplay(false);
+      return;
+    }
+
+    const state = StateStore.getState();
+    if (!state.voicing.traversalEnabled) return;
+
+    if (state.voicing.viewStyle !== 'step') {
+      inputModule.dispatchAction('SET_VOICING_VIEW_STYLE', 'step');
+    }
+
+    const intervalMs = state.voicing.autoplayMs || 2500;
+    elBtnVoicingAutoplay.classList.add('is-playing');
+    elBtnVoicingAutoplay.setAttribute('aria-pressed', 'true');
+    elBtnVoicingAutoplay.textContent = '⏸ 暫停步進';
+    showToast(`已啟動自動步進（每 ${(intervalMs / 1000).toFixed(1)} 秒）`);
+
+    autoplayTimer = setInterval(() => {
+      const latest = StateStore.getState();
+      if (!latest.voicing.traversalEnabled || latest.ui.activeTab !== 'view-fretboard') {
+        stopAutoplay(true);
+        return;
+      }
+      stepVoicing(1);
+    }, intervalMs);
+  }
+
+  function buildRootSelectorButtons() {
+    const fragment = document.createDocumentFragment();
+    MusicTheory.ROOT_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'root-btn';
+      btn.dataset.rootPc = String(opt.pc);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', 'false');
+
+      const mainSpan = document.createElement('span');
+      mainSpan.textContent = opt.primary;
+      btn.appendChild(mainSpan);
+
+      if (opt.alt) {
+        const altSpan = document.createElement('span');
+        altSpan.className = 'root-alt';
+        altSpan.textContent = opt.alt;
+        btn.appendChild(altSpan);
+        btn.setAttribute('aria-label', `${opt.primary} 或 ${opt.alt}`);
+      } else {
+        btn.setAttribute('aria-label', opt.primary);
+      }
+
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_ROOT', opt.pc);
+      });
+
+      fragment.appendChild(btn);
+    });
+    elRootSelector.appendChild(fragment);
+  }
+
+  function scrollFretboardToRatio(ratio) {
+    if (ratio === null || !elFretboardScroll) return;
+    const maxScroll = elFretboardScroll.scrollWidth - elFretboardScroll.clientWidth;
+    if (maxScroll <= 0) return;
+    const targetLeft = Math.max(
+      0,
+      Math.min(maxScroll, ratio * elFretboardScroll.scrollWidth - elFretboardScroll.clientWidth / 2)
+    );
+    elFretboardScroll.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }
+
+  function renderApp(state) {
+    const {
+      triad,
+      allMatchedVoicings,
+      inRangeVoicings,
+      sequence,
+      safeStep,
+      currentStepEntry,
+      activeVoicing
+    } = getPracticeContext(state);
+
+    const isTraversalMode = Boolean(state.voicing.traversalEnabled);
+    if (!isTraversalMode && autoplayTimer) {
+      stopAutoplay(true);
+    }
+
+    // 1. 分頁切換
+    tabButtons.forEach((btn) => {
+      const active = btn.dataset.target === state.ui.activeTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    tabViews.forEach((view) => {
+      const active = view.id === state.ui.activeTab;
+      view.classList.toggle('is-active', active);
+      view.hidden = !active;
+    });
+
+    // 2. 頂部快捷切換按鈕（五度圈 + Up & Down）
+    const showCircle = Boolean(state.display.showCircleOfFifths);
+    elBtnToggleCircle.classList.toggle('is-active', showCircle);
+    elBtnToggleCircle.setAttribute('aria-pressed', String(showCircle));
+    elCirclePanel.hidden = !showCircle;
+    elPracticeLayout.classList.toggle('has-circle', showCircle);
+
+    elBtnToggleTraversal.classList.toggle('is-active', isTraversalMode);
+    elBtnToggleTraversal.setAttribute('aria-pressed', String(isTraversalMode));
+    elCloseVoicingBar.hidden = !isTraversalMode;
+
+    if (showCircle) {
+      CircleOfFifthsRenderer.render(elCircleStage, triad, (pc) => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_ROOT', pc);
+      });
+    }
+
+    // 3. 基本和弦與顯示控制列
+    elRootSelector.querySelectorAll('.root-btn').forEach((btn) => {
+      const active = Number(btn.dataset.rootPc) === state.chord.rootPc;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    typeButtons.forEach((btn) => {
+      const active = btn.dataset.type === state.chord.triadType;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    displayButtons.forEach((btn) => {
+      const active = btn.dataset.display === state.display.mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    fretButtons.forEach((btn) => {
+      const active = Number(btn.dataset.frets) === state.fretboard.maxFrets;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    // 4. 三大練習輔助模組控制狀態（弦組、轉位、把位範圍）
+    stringSetButtons.forEach((btn) => {
+      const active = btn.dataset.stringset === state.filters.stringSet;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    inversionButtons.forEach((btn) => {
+      const active = btn.dataset.inversion === state.filters.inversion;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    const totalFrets = state.fretboard.maxFrets;
+    const { minFret, maxFret } = state.filters;
+    elBtnPresetFull.textContent = `0-${totalFrets} 全`;
+    elLabelMinFret.textContent = String(minFret);
+    elLabelMaxFret.textContent = String(maxFret);
+    elBtnMinDec.disabled = minFret <= 0;
+    elBtnMinInc.disabled = minFret >= totalFrets;
+    elBtnMaxDec.disabled = maxFret <= 0;
+    elBtnMaxInc.disabled = maxFret >= totalFrets;
+
+    rangePresetButtons.forEach((btn) => {
+      const preset = btn.dataset.rangePreset;
+      let isMatch = false;
+      if (preset === 'full') isMatch = minFret === 0 && maxFret === totalFrets;
+      else if (preset === '0-4') isMatch = minFret === 0 && maxFret === 4;
+      else if (preset === '5-9') isMatch = minFret === 5 && maxFret === 9;
+      else if (preset === '9-13') isMatch = minFret === 9 && maxFret === 13;
+      btn.classList.toggle('is-active', isMatch);
+    });
+
+    // 5. Up & Down 步進條狀態
+    directionButtons.forEach((btn) => {
+      const active = btn.dataset.direction === state.voicing.direction;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    viewStyleButtons.forEach((btn) => {
+      const active = btn.dataset.viewstyle === state.voicing.viewStyle;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    if (isTraversalMode && activeVoicing && currentStepEntry) {
+      const phaseIcon = currentStepEntry.phase === 'up' ? '▲ Up' : '▼ Down';
+      const fretsText = activeVoicing.notes.map((n) => n.fret).join('-');
+      const setTag = state.filters.stringSet === 'all' ? ` [${activeVoicing.stringSetId}弦]` : '';
+      elVoicingStepLabel.textContent = `${safeStep + 1}/${sequence.length} · ${phaseIcon} · ${activeVoicing.inversion.nameZh}${setTag} (${fretsText})`;
+      elBtnVoicingPrev.disabled = sequence.length <= 1;
+      elBtnVoicingNext.disabled = sequence.length <= 1;
+      elBtnVoicingAutoplay.disabled = sequence.length <= 1;
+    } else {
+      elVoicingStepLabel.textContent = '目前條件無完整把位';
+      elBtnVoicingPrev.disabled = true;
+      elBtnVoicingNext.disabled = true;
+      elBtnVoicingAutoplay.disabled = true;
+    }
+
+    elSelectAccidental.value = state.display.accidentalPref;
+    elSelectAutoplayMs.value = String(state.voicing.autoplayMs);
+
+    // 6. 和弦標題與三色組成音圖例
+    elChordTitle.textContent = `${triad.displayName}（${triad.type.nameZh}）`;
+    elChordFormula.textContent = triad.type.formula;
+
+    elChordTonesLegend.innerHTML = '';
+    triad.tones.forEach((tone) => {
+      const pill = document.createElement('span');
+      pill.className = `tone-pill tone-pill-${tone.role}`;
+
+      const swatch = document.createElement('span');
+      swatch.className = 'tone-swatch';
+      swatch.setAttribute('aria-hidden', 'true');
+      pill.appendChild(swatch);
+
+      const text = document.createElement('span');
+      text.textContent = `${tone.roleName} ${tone.noteName} (${tone.degree})`;
+      pill.appendChild(text);
+
+      elChordTonesLegend.appendChild(pill);
+    });
+
+    if (!selectedCellKey) {
+      if (isTraversalMode && activeVoicing) {
+        const voicingDesc = activeVoicing.notes
+          .map((n) => `${n.stringNumber}弦${n.fret}格(${n.tone.noteName})`)
+          .join(' · ');
+        elNoteInspector.textContent = `${activeVoicing.inversion.nameZh}：${voicingDesc}`;
+      } else if (state.filters.stringSet !== 'all' || state.filters.inversion !== 'all') {
+        elNoteInspector.textContent = `符合條件之 Close Voicings：共 ${inRangeVoicings.length} 組指型`;
+      } else {
+        elNoteInspector.textContent = '點擊指板音點查看弦格資訊';
+      }
+    }
+
+    // 7. 渲染 6 弦吉他指板
+    const isExtended = totalFrets === 22;
+    elFretboardStage.classList.toggle('is-extended', isExtended);
+    elFretboardStage.classList.toggle('is-standard', !isExtended);
+    elScrollHint.hidden = !isExtended;
+
+    const setDesc =
+      state.filters.stringSet === 'all'
+        ? '全部弦'
+        : MusicTheory.STRING_SETS[state.filters.stringSet].label;
+    const invDesc =
+      state.filters.inversion === 'all'
+        ? '全部轉位'
+        : MusicTheory.INVERSIONS[state.filters.inversion].fullLabel;
+    const rangeDesc = `第 ${minFret}–${maxFret} 格`;
+    elFretboardModeHint.textContent =
+      state.filters.stringSet !== 'all' ||
+      state.filters.inversion !== 'all' ||
+      minFret > 0 ||
+      maxFret < totalFrets ||
+      isTraversalMode
+        ? `篩選中：${setDesc} · ${invDesc} · ${rangeDesc}（符合 ${inRangeVoicings.length} 組 Close Voicing，格差 ≤ 5）`
+        : '由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦';
+
+    const renderMeta = FretboardRenderer.render(elFretboardStage, triad, {
+      totalFrets,
+      displayMode: state.display.mode,
+      filters: state.filters,
+      voicingState: state.voicing,
+      allMatchedVoicings,
+      inRangeVoicings,
+      activeVoicingId: activeVoicing ? activeVoicing.id : null,
+      selectedCellKey,
+      onVoicingTap: (vIdx, shouldRerender = true) => {
+        const matchedStep = sequence.findIndex((item) => item.voicingIndex === vIdx);
+        if (matchedStep !== -1 && matchedStep !== state.voicing.stepIndex) {
+          if (shouldRerender) selectedCellKey = null;
+          inputModule.dispatchAction('SET_VOICING_STEP_INDEX', matchedStep);
+        }
+      },
+      onNoteTap: (hit) => {
+        selectedCellKey = hit.cellKey;
+        const fretDesc = hit.fret === 0 ? '空弦（第 0 格）' : `第 ${hit.fret} 格`;
+        const extra = hit.voicing
+          ? ` [${hit.voicing.stringSetId}弦 · ${hit.voicing.inversion.nameZh}]`
+          : '';
+        elNoteInspector.textContent = `第 ${hit.stringNumber} 弦 (${hit.stringLabel}) ${fretDesc}：${hit.tone.noteName} · ${hit.tone.roleName} (${hit.tone.degree})${extra}`;
+        renderApp(StateStore.getState());
+      }
+    });
+
+    // 在 0-22 格模式自動捲動至框選區間或當前步進把位
+    const scrollKey = `${isTraversalMode}-${state.filters.stringSet}-${minFret}-${maxFret}-${safeStep}`;
+    if (scrollKey !== lastAutoScrollKey) {
+      lastAutoScrollKey = scrollKey;
+      if (renderMeta.focusRatio !== null) {
+        scrollFretboardToRatio(renderMeta.focusRatio);
+      }
+    }
+
+    // 8. 設定頁摘要
+    elSummaryChord.textContent = `${triad.displayName}（${triad.tones.map((t) => t.noteName).join(' - ')}）`;
+    elSummaryDisplay.textContent = `${setDesc} / ${invDesc} / ${rangeDesc}`;
+    elSummaryUpdatedAt.textContent = formatDateTime(state.updatedAt);
+    elSummaryLastBackup.textContent = state.meta.lastBackupAt
+      ? `上次備份：${formatDateTime(state.meta.lastBackupAt)}`
+      : '尚未備份';
+  }
+
+  function exportAppStateJson() {
+    const exportedAt = new Date().toISOString();
+    StateStore.update(
+      (s) => {
+        s.meta.lastBackupAt = exportedAt;
+      },
+      { touchTimestamp: false }
+    );
+
+    const snapshot = StateStore.getState();
+    const jsonText = JSON.stringify(snapshot, null, 2);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `guitar-triad-trainer-backup-${getFileTimestamp()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('已匯出 JSON 備份檔');
+  }
+
+  function importAppStateJson(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (!parsed || typeof parsed !== 'object' || !parsed.chord) {
+          showToast('匯入失敗：這不是有效的吉他三和弦練習器備份檔');
+          return;
+        }
+        stopAutoplay(true);
+        selectedCellKey = null;
+        StateStore.replaceState(parsed);
+        showToast('已成功還原 JSON 備份設定');
+      } catch (err) {
+        console.error('匯入 JSON 備份失敗：', err);
+        showToast('匯入失敗：JSON 檔案格式錯誤');
+      } finally {
+        elInputImport.value = '';
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function updateNetworkStatus() {
+    const isOnline = navigator.onLine;
+    elNetworkStatus.classList.toggle('status-online', isOnline);
+    elNetworkStatus.classList.toggle('status-offline', !isOnline);
+    elNetworkStatusText.textContent = isOnline ? '已連線' : '離線模式';
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) {
+      elSummarySwStatus.textContent = '瀏覽器不支援';
+      return;
+    }
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./service-worker.js', { scope: './' })
+        .then((reg) => {
+          elSummarySwStatus.textContent = reg.active ? '已就緒（離線可用）' : '已註冊（啟用中）';
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'activated') {
+                elSummarySwStatus.textContent = '已更新至最新版';
+              }
+            });
+          });
+        })
+        .catch((err) => {
+          console.warn('Service Worker 註冊失敗（本機 file:// 開啟屬正常現象）：', err);
+          elSummarySwStatus.textContent = '需 HTTPS / GitHub Pages';
+        });
+    });
+  }
+
+  function bindEvents() {
+    window.addEventListener('online', () => {
+      updateNetworkStatus();
+      showToast('已恢復網路連線');
+    });
+
+    window.addEventListener('offline', () => {
+      updateNetworkStatus();
+      showToast('目前為離線模式，仍可正常練習與自動儲存');
+    });
+
+    elBtnToggleCircle.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS');
+    });
+
+    elBtnToggleTraversal.addEventListener('click', () => {
+      const nextVal = !StateStore.getState().voicing.traversalEnabled;
+      if (!nextVal) stopAutoplay(true);
+      inputModule.dispatchAction('TOGGLE_TRAVERSAL', nextVal);
+    });
+
+    elBtnCloseCircle.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS', false);
+    });
+
+    elBtnCircleCcw.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
+    });
+
+    elBtnCircleCw.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
+    });
+
+    typeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_TRIAD_TYPE', btn.dataset.type);
+      });
+    });
+
+    displayButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('SET_DISPLAY_MODE', btn.dataset.display);
+      });
+    });
+
+    fretButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_MAX_FRETS', Number(btn.dataset.frets));
+      });
+    });
+
+    stringSetButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_STRING_SET', btn.dataset.stringset);
+      });
+    });
+
+    inversionButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_INVERSION', btn.dataset.inversion);
+      });
+    });
+
+    rangePresetButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        const preset = btn.dataset.rangePreset;
+        const total = StateStore.getState().fretboard.maxFrets;
+        if (preset === 'full') {
+          inputModule.dispatchAction('SET_FRET_RANGE', { minFret: 0, maxFret: total });
+        } else {
+          const [minS, maxS] = preset.split('-');
+          inputModule.dispatchAction('SET_FRET_RANGE', {
+            minFret: Number(minS),
+            maxFret: Number(maxS)
+          });
+        }
+      });
+    });
+
+    elBtnMinDec.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('NUDGE_MIN_FRET', -1);
+    });
+
+    elBtnMinInc.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('NUDGE_MIN_FRET', 1);
+    });
+
+    elBtnMaxDec.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('NUDGE_MAX_FRET', -1);
+    });
+
+    elBtnMaxInc.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('NUDGE_MAX_FRET', 1);
+    });
+
+    directionButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_VOICING_DIRECTION', btn.dataset.direction);
+      });
+    });
+
+    viewStyleButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('SET_VOICING_VIEW_STYLE', btn.dataset.viewstyle);
+      });
+    });
+
+    elBtnVoicingPrev.addEventListener('click', () => stepVoicing(-1));
+    elBtnVoicingNext.addEventListener('click', () => stepVoicing(1));
+    elBtnVoicingAutoplay.addEventListener('click', toggleAutoplay);
+
+    tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.target !== 'view-fretboard') stopAutoplay(true);
+        inputModule.dispatchAction('SET_ACTIVE_TAB', btn.dataset.target);
+      });
+    });
+
+    elSelectAccidental.addEventListener('change', () => {
+      inputModule.dispatchAction('SET_ACCIDENTAL_PREF', elSelectAccidental.value);
+      showToast('已更新升降記號顯示偏好');
+    });
+
+    elSelectAutoplayMs.addEventListener('change', () => {
+      const wasPlaying = Boolean(autoplayTimer);
+      stopAutoplay(true);
+      inputModule.dispatchAction('SET_AUTOPLAY_MS', Number(elSelectAutoplayMs.value));
+      if (wasPlaying) toggleAutoplay();
+      showToast('已更新自動步進間隔');
+    });
+
+    elBtnExportHeader.addEventListener('click', exportAppStateJson);
+    elBtnExportPanel.addEventListener('click', exportAppStateJson);
+
+    elInputImport.addEventListener('change', (e) => {
+      importAppStateJson(e.target.files?.[0]);
+    });
+
+    elBtnReset.addEventListener('click', () => {
+      if (!confirm('確定要將和弦與所有篩選設定重設為預設值（C Major、全部弦、全部轉位、0–15 格）嗎？')) {
+        return;
+      }
+      stopAutoplay(true);
+      selectedCellKey = null;
+      StateStore.reset();
+      showToast('已重設為預設值');
+    });
+  }
+
+  window.TriadTrainer = {
+    MusicTheory,
+    CircleOfFifthsRenderer,
+    FretboardRenderer,
+    StateStore,
+    inputModule,
+    CloudSyncAdapter
+  };
+
+  function init() {
+    buildRootSelectorButtons();
+    const initialState = StateStore.load();
+    StateStore.subscribe(renderApp);
+    bindEvents();
+    updateNetworkStatus();
+    renderApp(initialState);
+    registerServiceWorker();
+  }
+
+  init();
+})();

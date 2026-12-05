@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="吉他三和弦練習器圖示">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <!-- 指板格線裝飾 -->
+  <g stroke="#334155" stroke-width="6">
+    <line x1="96" y1="168" x2="416" y2="168" />
+    <line x1="96" y1="256" x2="416" y2="256" />
+    <line x1="96" y1="344" x2="416" y2="344" />
+    <line x1="168" y1="120" x2="168" y2="392" />
+    <line x1="256" y1="120" x2="256" y2="392" />
+    <line x1="344" y1="120" x2="344" y2="392" />
+  </g>
+  <!-- 三和弦連線 -->
+  <polygon points="256,154 360,344 152,344" fill="none" stroke="#94a3b8" stroke-width="10" stroke-linejoin="round" opacity="0.7" />
+  <!-- 根音 (紅)、三音 (藍)、五音 (金) -->
+  <circle cx="256" cy="154" r="36" fill="#ef4444" stroke="#fecaca" stroke-width="6" />
+  <circle cx="152" cy="344" r="34" fill="#0ea5e9" stroke="#bae6fd" stroke-width="6" />
+  <circle cx="360" cy="344" r="34" fill="#f59e0b" stroke="#fde68a" stroke-width="6" />
+</svg>

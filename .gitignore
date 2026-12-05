@@ -1,0 +1,7 @@
+# 系統與雲端同步雜檔
+desktop.ini
+Thumbs.db
+.DS_Store
+*.tmp
+*.bak
+backup/

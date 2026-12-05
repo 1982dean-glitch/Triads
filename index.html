@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="專為 iPad 打造的離線優先吉他三和弦指板視覺化練習工具（Guitar Triad Trainer）">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="color-scheme" content="dark">
+
+  <!-- iPad / iOS 全螢幕獨立模式設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Triad Trainer">
+
+  <title>吉他三和弦練習器｜Guitar Triad Trainer</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部精簡工具欄 -->
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" class="brand-icon" width="32" height="32">
+        <div class="brand-text">
+          <h1 class="brand-title">吉他三和弦練習器</h1>
+          <span class="brand-subtitle">Guitar Triad Trainer · 標準調弦 E A D G B E</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="btn-toggle-circle"
+          class="btn btn-header-toggle"
+          aria-pressed="false"
+          aria-controls="circle-panel"
+          title="開啟或關閉五度圈主音選擇圖示"
+        >
+          <span class="circle-icon" aria-hidden="true">◎</span>
+          <span class="btn-label-text">五度圈</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-toggle-traversal"
+          class="btn btn-header-toggle"
+          aria-pressed="false"
+          aria-controls="close-voicing-bar"
+          title="開啟或關閉 Close Voicings Up & Down 步進練習列"
+        >
+          <span aria-hidden="true">⇅</span>
+          <span class="btn-label-text">Up &amp; Down</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-export-json"
+          class="btn btn-header-export"
+          aria-label="一鍵匯出 JSON 備份"
+        >
+          <span aria-hidden="true">⬇</span>
+          <span class="btn-label-text">匯出備份</span>
+        </button>
+
+        <div
+          id="network-status"
+          class="status-pill status-online"
+          role="status"
+          aria-live="polite"
+          title="目前網路連線狀態"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="network-status-text">已連線</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主要內容工作台 -->
+    <main class="app-main">
+      <!-- 主分頁：指板練習 -->
+      <section id="view-fretboard" class="tab-view is-active" aria-labelledby="tab-btn-fretboard">
+        <!-- 緊湊橫向參數控制區 -->
+        <section class="control-panel" aria-label="和弦與指板練習控制面板">
+          <!-- 第 1 列：12 半音根音選擇器 -->
+          <div class="control-row">
+            <span class="control-label" id="root-group-label">根音</span>
+            <div
+              id="root-selector"
+              class="root-grid"
+              role="radiogroup"
+              aria-labelledby="root-group-label"
+            ></div>
+          </div>
+
+          <!-- 第 2 列：三和弦類型 + 標示模式 + 總格數 -->
+          <div class="control-row control-row-tools">
+            <div class="tool-group tool-group-types">
+              <span class="control-label" id="type-group-label">和弦</span>
+              <div
+                id="triad-type-selector"
+                class="type-group"
+                role="radiogroup"
+                aria-labelledby="type-group-label"
+              >
+                <button type="button" class="type-btn" data-type="major" role="radio" aria-checked="false">
+                  <span class="type-en">Major</span>
+                  <span class="type-zh">大三</span>
+                </button>
+                <button type="button" class="type-btn" data-type="minor" role="radio" aria-checked="false">
+                  <span class="type-en">Minor</span>
+                  <span class="type-zh">小三</span>
+                </button>
+                <button type="button" class="type-btn" data-type="diminished" role="radio" aria-checked="false">
+                  <span class="type-en">Diminished</span>
+                  <span class="type-zh">減三</span>
+                </button>
+                <button type="button" class="type-btn" data-type="augmented" role="radio" aria-checked="false">
+                  <span class="type-en">Augmented</span>
+                  <span class="type-zh">增三</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="tool-group">
+              <span class="control-label" id="display-group-label">標示</span>
+              <div class="segmented-group" role="radiogroup" aria-labelledby="display-group-label">
+                <button type="button" class="seg-btn" data-display="note" role="radio" aria-checked="false">
+                  音名
+                </button>
+                <button type="button" class="seg-btn" data-display="degree" role="radio" aria-checked="false">
+                  級數
+                </button>
+              </div>
+            </div>
+
+            <div class="tool-group">
+              <span class="control-label" id="range-group-label">總格數</span>
+              <div class="segmented-group" role="radiogroup" aria-labelledby="range-group-label">
+                <button type="button" class="seg-btn" data-frets="15" role="radio" aria-checked="false">
+                  0–15
+                </button>
+                <button type="button" class="seg-btn" data-frets="22" role="radio" aria-checked="false">
+                  0–22
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 第 3 列：三大練習輔助模組（弦組過濾 + 轉位篩選 + 把位範圍框選） -->
+          <div class="control-row control-row-filters">
+            <!-- 模組 1：弦組過濾 -->
+            <div class="tool-group">
+              <span class="control-label" id="stringset-label">弦組</span>
+              <div class="segmented-group segmented-group-5" role="radiogroup" aria-labelledby="stringset-label">
+                <button type="button" class="seg-btn" data-stringset="all" role="radio" aria-checked="false">全部弦</button>
+                <button type="button" class="seg-btn" data-stringset="1-2-3" role="radio" aria-checked="false">1-2-3</button>
+                <button type="button" class="seg-btn" data-stringset="2-3-4" role="radio" aria-checked="false">2-3-4</button>
+                <button type="button" class="seg-btn" data-stringset="3-4-5" role="radio" aria-checked="false">3-4-5</button>
+                <button type="button" class="seg-btn" data-stringset="4-5-6" role="radio" aria-checked="false">4-5-6</button>
+              </div>
+            </div>
+
+            <!-- 模組 2：三和弦轉位篩選 -->
+            <div class="tool-group">
+              <span class="control-label" id="inversion-label">轉位</span>
+              <div class="segmented-group segmented-group-4" role="radiogroup" aria-labelledby="inversion-label">
+                <button type="button" class="seg-btn" data-inversion="all" role="radio" aria-checked="false">全部轉位</button>
+                <button type="button" class="seg-btn" data-inversion="root" role="radio" aria-checked="false">原位 (Root)</button>
+                <button type="button" class="seg-btn" data-inversion="first" role="radio" aria-checked="false">一轉 (1st)</button>
+                <button type="button" class="seg-btn" data-inversion="second" role="radio" aria-checked="false">二轉 (2nd)</button>
+              </div>
+            </div>
+
+            <!-- 模組 3：把位範圍框選（快捷按鈕 + 微調） -->
+            <div class="tool-group tool-group-fretrange">
+              <span class="control-label" id="fretrange-label">把位</span>
+              <div class="fretrange-controls" aria-labelledby="fretrange-label">
+                <div class="segmented-group segmented-group-4" role="group" aria-label="快捷把位範圍">
+                  <button type="button" id="btn-preset-full" class="seg-btn" data-range-preset="full">0-15 全</button>
+                  <button type="button" class="seg-btn" data-range-preset="0-4">0-4 格</button>
+                  <button type="button" class="seg-btn" data-range-preset="5-9">5-9 格</button>
+                  <button type="button" class="seg-btn" data-range-preset="9-13">9-13 格</button>
+                </div>
+
+                <div class="range-nudge-group" aria-label="起訖格微調">
+                  <div class="nudge-pair">
+                    <button type="button" id="btn-min-dec" class="btn btn-nudge" aria-label="起始格減 1">−</button>
+                    <span id="label-min-fret" class="nudge-val" title="起始格">0</span>
+                    <button type="button" id="btn-min-inc" class="btn btn-nudge" aria-label="起始格加 1">+</button>
+                  </div>
+                  <span class="nudge-sep" aria-hidden="true">–</span>
+                  <div class="nudge-pair">
+                    <button type="button" id="btn-max-dec" class="btn btn-nudge" aria-label="結束格減 1">−</button>
+                    <span id="label-max-fret" class="nudge-val" title="結束格">15</span>
+                    <button type="button" id="btn-max-inc" class="btn btn-nudge" aria-label="結束格加 1">+</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 第 4 列（選用展開）：Close Voicings Up & Down 步進練習列 -->
+          <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
+            <div class="tool-group">
+              <span class="control-label" id="direction-label">行進</span>
+              <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="direction-label">
+                <button type="button" class="seg-btn" data-direction="up" role="radio" aria-checked="false">Up ▲</button>
+                <button type="button" class="seg-btn" data-direction="down" role="radio" aria-checked="false">Down ▼</button>
+                <button type="button" class="seg-btn" data-direction="up-down" role="radio" aria-checked="false">Up &amp; Down ⇅</button>
+              </div>
+            </div>
+
+            <div class="tool-group">
+              <span class="control-label" id="viewstyle-label">檢視</span>
+              <div class="segmented-group" role="radiogroup" aria-labelledby="viewstyle-label">
+                <button type="button" class="seg-btn" data-viewstyle="all" role="radio" aria-checked="false">全部把位</button>
+                <button type="button" class="seg-btn" data-viewstyle="step" role="radio" aria-checked="false">單步聚焦</button>
+              </div>
+            </div>
+
+            <div class="tool-group voicing-stepper" aria-label="Close Voicings 單步控制">
+              <button type="button" id="btn-voicing-prev" class="btn btn-step" aria-label="上一個把位">◀</button>
+              <span id="voicing-step-label" class="step-readout">—</span>
+              <button type="button" id="btn-voicing-next" class="btn btn-step" aria-label="下一個把位">▶</button>
+              <button type="button" id="btn-voicing-autoplay" class="btn btn-autoplay" aria-pressed="false">
+                ▶ 自動步進
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 中央工作區：可選左側五度圈 + 右側 6 弦吉他指板 -->
+        <div id="practice-layout" class="practice-layout">
+          <!-- 五度圈互動選擇面板 -->
+          <aside id="circle-panel" class="circle-card" aria-label="五度圈主音選擇器" hidden>
+            <div class="circle-card-header">
+              <div>
+                <h2 class="circle-card-title">五度圈選音</h2>
+                <span class="circle-card-sub">點擊外圈切換主音 · 內圈為關係小調</span>
+              </div>
+              <button
+                type="button"
+                id="btn-close-circle"
+                class="btn btn-icon-only"
+                aria-label="關閉五度圈"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div id="circle-stage" class="circle-stage"></div>
+
+            <div class="circle-quick-nav">
+              <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step">
+                ↺ 四度進行 (-5)
+              </button>
+              <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step">
+                ↻ 五度進行 (+5)
+              </button>
+            </div>
+          </aside>
+
+          <!-- 6 弦吉他指板視覺卡片 -->
+          <section class="fretboard-card" aria-label="6 弦吉他指板視覺化">
+            <div class="chord-summary-bar">
+              <div class="chord-identity">
+                <h2 id="chord-title" class="chord-title">C Major</h2>
+                <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+              </div>
+
+              <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
+
+              <div id="note-inspector" class="note-inspector" aria-live="polite">
+                點擊指板音點查看弦格資訊
+              </div>
+            </div>
+
+            <div id="fretboard-scroll" class="fretboard-scroll">
+              <div id="fretboard-stage" class="fretboard-stage"></div>
+            </div>
+
+            <div class="fretboard-footer">
+              <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
+              <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- 預留擴充分頁：設定與備份 -->
+      <section id="view-settings" class="tab-view" aria-labelledby="tab-btn-settings" hidden>
+        <div class="settings-grid">
+          <article class="card">
+            <div class="card-header">
+              <h2>顯示與練習偏好</h2>
+              <span class="badge">即時儲存</span>
+            </div>
+
+            <div class="setting-field">
+              <label for="select-accidental">升降記號顯示偏好</label>
+              <select id="select-accidental">
+                <option value="auto">自動（依和弦樂理慣例，如 C Minor 顯示 E♭）</option>
+                <option value="sharp">一律優先升記號（♯）</option>
+                <option value="flat">一律優先降記號（♭）</option>
+              </select>
+            </div>
+
+            <div class="setting-field">
+              <label for="select-autoplay-ms">Close Voicings 自動步進間隔</label>
+              <select id="select-autoplay-ms">
+                <option value="1500">快速（1.5 秒）</option>
+                <option value="2500">適中（2.5 秒）</option>
+                <option value="4000">慢速（4.0 秒）</option>
+              </select>
+            </div>
+
+            <div class="state-summary-list">
+              <div class="state-summary-item">
+                <span>目前和弦</span>
+                <strong id="summary-chord">—</strong>
+              </div>
+              <div class="state-summary-item">
+                <span>弦組／轉位／把位</span>
+                <strong id="summary-display">—</strong>
+              </div>
+              <div class="state-summary-item">
+                <span>最後狀態更新</span>
+                <strong id="summary-updated-at">—</strong>
+              </div>
+              <div class="state-summary-item">
+                <span>離線快取狀態</span>
+                <strong id="summary-sw-status">檢查中...</strong>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>本機資料備份與還原</h2>
+              <span id="summary-last-backup" class="badge">尚未備份</span>
+            </div>
+
+            <p class="card-desc">
+              所有練習設定封裝於單一 <code>AppState</code> JSON 物件並即時儲存於本機 <code>localStorage</code>。建議定期匯出備份檔，避免 iOS Safari 長時間未開啟自動清除快取。
+            </p>
+
+            <div class="action-group">
+              <button type="button" id="btn-export-json-panel" class="btn btn-primary">
+                一鍵匯出 JSON 備份
+              </button>
+
+              <label class="btn btn-secondary file-input-label" for="input-import-json">
+                匯入 JSON 還原
+                <input
+                  type="file"
+                  id="input-import-json"
+                  class="sr-only"
+                  accept="application/json,.json"
+                >
+              </label>
+
+              <button type="button" id="btn-reset-state" class="btn btn-danger">
+                重設為預設值
+              </button>
+            </div>
+          </article>
+
+          <article class="card card-full">
+            <div class="card-header">
+              <h2>模組擴充與雲端同步預留介面</h2>
+              <span class="badge badge-info">Offline-First 架構就緒</span>
+            </div>
+
+            <div class="arch-slots">
+              <div class="arch-slot">
+                <h3>inputModule（輸入端擴充介面）</h3>
+                <p>已整合 12 鍵根音列、五度圈、弦組、把位範圍、轉位篩選與 Up &amp; Down 控制，預留 <code>registerCustomInput()</code> 供日後擴充。</p>
+              </div>
+              <div class="arch-slot">
+                <h3>CloudSyncAdapter（跨裝置雲端同步）</h3>
+                <p>已預留 <code>pushToCloud()</code>、<code>pullFromCloud()</code> 與 <code>updatedAt</code> 版本時間戳，未來可直接串接 Google Apps Script 或雲端資料庫。</p>
+              </div>
+              <div class="arch-slot">
+                <h3>未來練習模組插槽</h3>
+                <p>底部導覽列與 <code>AppState.extensions</code> 保留擴充欄位，方便後續加入 Spread Voicings、音階疊加與 Web Audio 發聲。</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部導覽列（預留未來功能分頁擴充插槽） -->
+    <nav class="app-tabbar" aria-label="主功能導覽">
+      <button
+        type="button"
+        id="tab-btn-fretboard"
+        class="tab-btn is-active"
+        data-target="view-fretboard"
+        aria-controls="view-fretboard"
+        aria-selected="true"
+      >
+        <span class="tab-icon" aria-hidden="true">🎸</span>
+        <span class="tab-label">指板練習</span>
+      </button>
+
+      <button
+        type="button"
+        id="tab-btn-settings"
+        class="tab-btn"
+        data-target="view-settings"
+        aria-controls="view-settings"
+        aria-selected="false"
+      >
+        <span class="tab-icon" aria-hidden="true">⚙</span>
+        <span class="tab-label">設定 / 備份</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 浮動通知提示 -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

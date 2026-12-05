@@ -1,0 +1,20 @@
+{
+  "name": "吉他三和弦練習器（Guitar Triad Trainer）",
+  "short_name": "Triad Trainer",
+  "description": "專為 iPad 打造的離線優先吉他三和弦指板視覺化練習工具",
+  "lang": "zh-Hant-TW",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
