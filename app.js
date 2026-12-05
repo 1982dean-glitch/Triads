@@ -524,26 +524,36 @@
     }
 
     function update(updater, options = {}) {
-      const { touchTimestamp = true } = options;
+      const { touchTimestamp = true, source = 'local' } = options;
       updater(state);
       if (touchTimestamp) {
         state.updatedAt = new Date().toISOString();
       }
       persist();
-      listeners.forEach((fn) => fn(state));
+      listeners.forEach((fn) => fn(state, { source, shouldSync: source === 'local' && touchTimestamp }));
     }
 
     function replaceState(nextRawState) {
       state = sanitizeAppState(nextRawState);
       state.updatedAt = new Date().toISOString();
       persist();
-      listeners.forEach((fn) => fn(state));
+      listeners.forEach((fn) => fn(state, { source: 'local', shouldSync: true }));
+    }
+
+    // 套用來自雲端的最新狀態：保留遠端 updatedAt 與當前分頁，且不重複觸發上傳
+    function applyRemoteState(remoteRawState) {
+      const currentTab = state.ui.activeTab;
+      const sanitized = sanitizeAppState(remoteRawState);
+      sanitized.ui.activeTab = currentTab;
+      state = sanitized;
+      persist();
+      listeners.forEach((fn) => fn(state, { source: 'remote', shouldSync: false }));
     }
 
     function reset() {
       state = createDefaultAppState();
       persist();
-      listeners.forEach((fn) => fn(state));
+      listeners.forEach((fn) => fn(state, { source: 'local', shouldSync: true }));
     }
 
     function subscribe(fn) {
@@ -551,39 +561,469 @@
       return () => listeners.delete(fn);
     }
 
-    return { load, getState, update, replaceState, reset, subscribe };
+    return { load, getState, update, replaceState, applyRemoteState, reset, subscribe };
   })();
 
   /* ==========================================================================
-   * 3. 雲端同步預留介面（CloudSyncAdapter）
+   * 3. 瀏覽器永久儲存保護（StoragePersistence）與 GitHub Secret Gist 雲端同步（CloudSyncAdapter）
    * ========================================================================== */
-  const CloudSyncAdapter = {
-    providerName: 'NotConfigured',
-    endpointUrl: null,
+  const StoragePersistence = (() => {
+    let statusText = '檢查中...';
 
-    async pushToCloud(appState) {
-      return {
-        ok: false,
-        syncedAt: null,
-        reason: `CloudSyncAdapter 尚未設定遠端端點（local updatedAt: ${appState?.updatedAt || 'N/A'}）`
+    async function requestPersistence() {
+      if (!navigator.storage || typeof navigator.storage.persisted !== 'function') {
+        statusText = '瀏覽器不支援自動偵測（從主畫面開啟可防清除）';
+        return { supported: false, persisted: false, statusText };
+      }
+
+      try {
+        let isPersisted = await navigator.storage.persisted();
+        if (!isPersisted && typeof navigator.storage.persist === 'function') {
+          isPersisted = await navigator.storage.persist();
+        }
+
+        let usageHint = '';
+        if (typeof navigator.storage.estimate === 'function') {
+          const est = await navigator.storage.estimate();
+          if (est && Number.isFinite(est.usage)) {
+            const kb = Math.max(1, Math.round(est.usage / 1024));
+            usageHint = `（已用約 ${kb} KB）`;
+          }
+        }
+
+        const isStandalone =
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.navigator.standalone === true;
+
+        if (isPersisted) {
+          statusText = `已啟用永久保護${usageHint}`;
+        } else if (isStandalone) {
+          statusText = `主畫面獨立模式（豁免 7 天清除）${usageHint}`;
+        } else {
+          statusText = `一般瀏覽器儲存（建議加入主畫面並啟用雲端同步）${usageHint}`;
+        }
+
+        return { supported: true, persisted: isPersisted, statusText };
+      } catch (err) {
+        console.warn('請求永久儲存權限時發生例外：', err);
+        statusText = '一般本機儲存（建議啟用雲端同步）';
+        return { supported: true, persisted: false, statusText };
+      }
+    }
+
+    return {
+      requestPersistence,
+      getStatusText: () => statusText
+    };
+  })();
+
+  const CloudSyncAdapter = (() => {
+    // 同步金鑰獨立儲存，絕對不混入 AppState 或 JSON 備份檔
+    const SYNC_CONFIG_KEY = 'guitar_triad_trainer_sync_config_v1';
+    const GIST_FILENAME = 'guitar-triad-trainer-state.json';
+    const GIST_DESCRIPTION = 'Guitar Triad Trainer - Offline-First AppState Sync';
+    const API_BASE = 'https://api.github.com/gists';
+
+    let config = {
+      token: '',
+      gistId: '',
+      autoSync: true,
+      lastSyncedAt: null,
+      pendingPush: false
+    };
+
+    let runtimeState = {
+      status: 'unconfigured', // 'unconfigured' | 'idle' | 'syncing' | 'synced' | 'pending' | 'error'
+      message: '未設定'
+    };
+
+    let debounceTimer = null;
+    let isSyncing = false;
+    const statusListeners = new Set();
+
+    function loadConfig() {
+      try {
+        const raw = localStorage.getItem(SYNC_CONFIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          config = {
+            token: typeof parsed.token === 'string' ? parsed.token.trim() : '',
+            gistId: typeof parsed.gistId === 'string' ? parsed.gistId.trim() : '',
+            autoSync: parsed.autoSync !== false,
+            lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
+            pendingPush: Boolean(parsed.pendingPush)
+          };
+        }
+      } catch (err) {
+        console.error('讀取同步設定失敗：', err);
+      }
+      refreshRuntimeLabel();
+      return { ...config };
+    }
+
+    function saveConfig(nextPartial) {
+      config = {
+        ...config,
+        ...nextPartial,
+        token: typeof (nextPartial.token ?? config.token) === 'string'
+          ? (nextPartial.token ?? config.token).trim()
+          : '',
+        gistId: typeof (nextPartial.gistId ?? config.gistId) === 'string'
+          ? (nextPartial.gistId ?? config.gistId).trim()
+          : ''
       };
-    },
+      try {
+        localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
+      } catch (err) {
+        console.error('儲存同步設定失敗：', err);
+      }
+      refreshRuntimeLabel();
+      notifyListeners();
+    }
 
-    async pullFromCloud() {
-      return {
-        ok: false,
-        remoteState: null,
-        reason: 'CloudSyncAdapter 尚未設定遠端端點'
+    function clearConfig() {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = null;
+      config = {
+        token: '',
+        gistId: '',
+        autoSync: true,
+        lastSyncedAt: null,
+        pendingPush: false
       };
-    },
+      try {
+        localStorage.removeItem(SYNC_CONFIG_KEY);
+      } catch (err) {
+        console.error('清除同步設定失敗：', err);
+      }
+      setRuntimeStatus('unconfigured', '未設定');
+    }
 
-    getStatus() {
+    function setRuntimeStatus(status, message) {
+      runtimeState = { status, message };
+      notifyListeners();
+    }
+
+    function refreshRuntimeLabel() {
+      if (!config.token) {
+        runtimeState = { status: 'unconfigured', message: '未設定' };
+      } else if (config.pendingPush) {
+        runtimeState = { status: 'pending', message: '待連線補同步' };
+      } else if (config.lastSyncedAt) {
+        runtimeState = { status: 'synced', message: '已連線同步' };
+      } else {
+        runtimeState = { status: 'idle', message: '已設定（尚未同步）' };
+      }
+    }
+
+    function notifyListeners() {
+      const snapshot = getStatus();
+      statusListeners.forEach((fn) => fn(snapshot));
+    }
+
+    function subscribeStatus(fn) {
+      statusListeners.add(fn);
+      return () => statusListeners.delete(fn);
+    }
+
+    function buildHeaders(withJsonBody = false) {
+      const headers = {
+        Authorization: `Bearer ${config.token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+      };
+      if (withJsonBody) {
+        headers['Content-Type'] = 'application/json';
+      }
+      return headers;
+    }
+
+    // 自動搜尋帳號下是否已有先前建立的 Secret Gist，讓換裝置只需貼 Token 即可無痛接軌
+    async function discoverExistingGistId() {
+      const res = await fetch(`${API_BASE}?per_page=30`, {
+        method: 'GET',
+        headers: buildHeaders(false)
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('Token 驗證失敗或缺少 gist 權限');
+      }
+      if (!res.ok) {
+        throw new Error(`無法查詢 Gist 清單（HTTP ${res.status}）`);
+      }
+
+      const list = await res.json();
+      if (!Array.isArray(list)) return null;
+
+      const matched = list.find(
+        (item) => item && item.files && Object.prototype.hasOwnProperty.call(item.files, GIST_FILENAME)
+      );
+      if (matched && matched.id) {
+        saveConfig({ gistId: matched.id });
+        return matched.id;
+      }
+      return null;
+    }
+
+    async function pullFromCloud() {
+      if (!config.token) {
+        return { ok: false, remoteState: null, reason: '尚未設定 GitHub Token' };
+      }
+      if (!navigator.onLine) {
+        return { ok: false, remoteState: null, reason: '目前為離線狀態' };
+      }
+
+      try {
+        let targetGistId = config.gistId;
+        if (!targetGistId) {
+          targetGistId = await discoverExistingGistId();
+        }
+        if (!targetGistId) {
+          return { ok: true, remoteState: null, notFound: true, reason: '雲端尚無同步檔，準備首次建立' };
+        }
+
+        const res = await fetch(`${API_BASE}/${encodeURIComponent(targetGistId)}`, {
+          method: 'GET',
+          headers: buildHeaders(false),
+          cache: 'no-store'
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('Token 驗證失敗或缺少 gist 權限');
+        }
+        if (res.status === 404) {
+          // 若舊 Gist 已被刪除，清空 gistId 以便下次重新建立
+          saveConfig({ gistId: '' });
+          return { ok: true, remoteState: null, notFound: true, reason: '指定的 Gist 不存在，將重新建立' };
+        }
+        if (!res.ok) {
+          throw new Error(`拉取雲端資料失敗（HTTP ${res.status}）`);
+        }
+
+        const gistData = await res.json();
+        const fileObj = gistData.files?.[GIST_FILENAME];
+        if (!fileObj) {
+          return { ok: true, remoteState: null, notFound: true, reason: 'Gist 內尚無狀態檔案' };
+        }
+
+        let contentText = fileObj.content;
+        if (fileObj.truncated && fileObj.raw_url) {
+          const rawRes = await fetch(fileObj.raw_url, { cache: 'no-store' });
+          contentText = await rawRes.text();
+        }
+
+        const parsed = JSON.parse(String(contentText || '{}'));
+        if (!parsed || typeof parsed !== 'object' || !parsed.chord) {
+          throw new Error('雲端同步檔案格式無效');
+        }
+
+        return { ok: true, remoteState: parsed, gistId: targetGistId, reason: '已取得雲端狀態' };
+      } catch (err) {
+        return { ok: false, remoteState: null, reason: err.message || '雲端拉取失敗' };
+      }
+    }
+
+    async function pushToCloud(appState) {
+      if (!config.token) {
+        return { ok: false, syncedAt: null, reason: '尚未設定 GitHub Token' };
+      }
+      if (!navigator.onLine) {
+        saveConfig({ pendingPush: true });
+        return { ok: false, syncedAt: null, reason: '目前為離線狀態，已排隊待連線補傳' };
+      }
+
+      try {
+        let targetGistId = config.gistId;
+        if (!targetGistId) {
+          targetGistId = await discoverExistingGistId();
+        }
+
+        // 建立要上傳的乾淨快照（絕不含任何 Token）
+        const syncedAt = new Date().toISOString();
+        const payloadState = {
+          ...appState,
+          meta: {
+            ...(appState.meta || {}),
+            lastSyncAt: syncedAt
+          }
+        };
+
+        const body = JSON.stringify({
+          description: GIST_DESCRIPTION,
+          public: false,
+          files: {
+            [GIST_FILENAME]: {
+              content: JSON.stringify(payloadState, null, 2)
+            }
+          }
+        });
+
+        const url = targetGistId ? `${API_BASE}/${encodeURIComponent(targetGistId)}` : API_BASE;
+        const method = targetGistId ? 'PATCH' : 'POST';
+
+        const res = await fetch(url, {
+          method,
+          headers: buildHeaders(true),
+          body
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('Token 驗證失敗或缺少 gist 權限');
+        }
+        if (!res.ok) {
+          throw new Error(`上傳至 GitHub Gist 失敗（HTTP ${res.status}）`);
+        }
+
+        const result = await res.json();
+        saveConfig({
+          gistId: result.id || targetGistId || '',
+          lastSyncedAt: syncedAt,
+          pendingPush: false
+        });
+
+        StateStore.update(
+          (s) => {
+            s.meta.lastSyncAt = syncedAt;
+          },
+          { touchTimestamp: false, source: 'remote' }
+        );
+
+        return { ok: true, syncedAt, gistId: result.id, reason: '已上傳至私人 Secret Gist' };
+      } catch (err) {
+        return { ok: false, syncedAt: null, reason: err.message || '雲端上傳失敗' };
+      }
+    }
+
+    /**
+     * 執行雙向智慧同步（mode: 'auto' | 'force-pull' | 'force-push'）
+     */
+    async function syncNow(options = {}) {
+      const { mode = 'auto', silent = false } = options;
+
+      if (!config.token) {
+        setRuntimeStatus('unconfigured', '未設定');
+        return { ok: false, action: 'none', reason: '請先填入 GitHub Token' };
+      }
+      if (!navigator.onLine) {
+        saveConfig({ pendingPush: mode !== 'force-pull' ? true : config.pendingPush });
+        setRuntimeStatus('pending', '離線待同步');
+        return { ok: false, action: 'offline', reason: '目前離線，恢復連線後將自動同步' };
+      }
+      if (isSyncing) {
+        return { ok: false, action: 'busy', reason: '同步進行中，請稍候' };
+      }
+
+      isSyncing = true;
+      setRuntimeStatus('syncing', '同步中...');
+
+      try {
+        const localState = StateStore.getState();
+
+        if (mode === 'force-push') {
+          const pushRes = await pushToCloud(localState);
+          if (!pushRes.ok) throw new Error(pushRes.reason);
+          setRuntimeStatus('synced', '已連線同步');
+          return { ok: true, action: 'pushed', reason: '已將本機設定上傳至雲端' };
+        }
+
+        const pullRes = await pullFromCloud();
+        if (!pullRes.ok) throw new Error(pullRes.reason);
+
+        if (mode === 'force-pull') {
+          if (!pullRes.remoteState) {
+            setRuntimeStatus('idle', '雲端尚無資料');
+            return { ok: false, action: 'empty', reason: '雲端尚無任何同步備份可還原' };
+          }
+          StateStore.applyRemoteState(pullRes.remoteState);
+          saveConfig({ lastSyncedAt: new Date().toISOString(), pendingPush: false });
+          setRuntimeStatus('synced', '已連線同步');
+          return { ok: true, action: 'pulled', reason: '已從雲端還原最新設定' };
+        }
+
+        // auto 模式：依 updatedAt 時間戳自動雙向決策
+        if (!pullRes.remoteState) {
+          const pushRes = await pushToCloud(localState);
+          if (!pushRes.ok) throw new Error(pushRes.reason);
+          setRuntimeStatus('synced', '已連線同步');
+          return { ok: true, action: 'created', reason: '已自動建立私人 Secret Gist 並完成首次同步' };
+        }
+
+        const localTime = Date.parse(localState.updatedAt || '') || 0;
+        const remoteTime = Date.parse(pullRes.remoteState.updatedAt || '') || 0;
+
+        if (remoteTime > localTime && !config.pendingPush) {
+          StateStore.applyRemoteState(pullRes.remoteState);
+          saveConfig({ lastSyncedAt: new Date().toISOString(), pendingPush: false });
+          setRuntimeStatus('synced', '已連線同步');
+          return { ok: true, action: 'pulled', reason: '已從雲端同步更新至最新狀態' };
+        }
+
+        if (localTime > remoteTime || config.pendingPush) {
+          const pushRes = await pushToCloud(localState);
+          if (!pushRes.ok) throw new Error(pushRes.reason);
+          setRuntimeStatus('synced', '已連線同步');
+          return { ok: true, action: 'pushed', reason: '已將最新設定背景備份至雲端' };
+        }
+
+        saveConfig({ lastSyncedAt: new Date().toISOString(), pendingPush: false });
+        setRuntimeStatus('synced', '已連線同步');
+        return { ok: true, action: 'up-to-date', reason: silent ? '' : '雲端與本機已是最新一致狀態' };
+      } catch (err) {
+        const msg = err.message || '雲端同步失敗';
+        setRuntimeStatus('error', '同步異常');
+        return { ok: false, action: 'error', reason: msg };
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    // 使用者修改本機設定時呼叫：防抖 2 秒後自動背景推送
+    function scheduleAutoPush() {
+      if (!config.token || !config.autoSync) return;
+
+      if (!navigator.onLine) {
+        saveConfig({ pendingPush: true });
+        setRuntimeStatus('pending', '離線待同步');
+        return;
+      }
+
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        syncNow({ mode: 'force-push', silent: true });
+      }, 2000);
+    }
+
+    function getStatus() {
       return {
-        configured: Boolean(this.endpointUrl),
-        provider: this.providerName
+        provider: 'GitHub Secret Gist',
+        configured: Boolean(config.token),
+        gistId: config.gistId,
+        autoSync: config.autoSync,
+        lastSyncedAt: config.lastSyncedAt,
+        pendingPush: config.pendingPush,
+        status: runtimeState.status,
+        message: runtimeState.message
       };
     }
-  };
+
+    function getConfig() {
+      return { ...config };
+    }
+
+    return {
+      loadConfig,
+      saveConfig,
+      clearConfig,
+      pushToCloud,
+      pullFromCloud,
+      syncNow,
+      scheduleAutoPush,
+      subscribeStatus,
+      getStatus,
+      getConfig
+    };
+  })();
 
   /* ==========================================================================
    * 4. 輸入控制模組（inputModule）
@@ -1594,7 +2034,20 @@
   const elSummaryDisplay = document.getElementById('summary-display');
   const elSummaryUpdatedAt = document.getElementById('summary-updated-at');
   const elSummarySwStatus = document.getElementById('summary-sw-status');
+  const elSummaryStoragePersist = document.getElementById('summary-storage-persist');
   const elSummaryLastBackup = document.getElementById('summary-last-backup');
+
+  // 雲端自動同步（GitHub Secret Gist）控制項
+  const elSyncStatusBadge = document.getElementById('sync-status-badge');
+  const elInputGistToken = document.getElementById('input-gist-token');
+  const elBtnToggleTokenVis = document.getElementById('btn-toggle-token-vis');
+  const elInputGistId = document.getElementById('input-gist-id');
+  const elToggleAutoSync = document.getElementById('toggle-auto-sync');
+  const elSummaryLastSync = document.getElementById('summary-last-sync');
+  const elBtnSyncSave = document.getElementById('btn-sync-save');
+  const elBtnSyncPull = document.getElementById('btn-sync-pull');
+  const elBtnSyncPush = document.getElementById('btn-sync-push');
+  const elBtnSyncClear = document.getElementById('btn-sync-clear');
 
   const elBtnExportHeader = document.getElementById('btn-export-json');
   const elBtnExportPanel = document.getElementById('btn-export-json-panel');
@@ -2068,9 +2521,66 @@
 
   function updateNetworkStatus() {
     const isOnline = navigator.onLine;
+    const syncInfo = CloudSyncAdapter.getStatus();
     elNetworkStatus.classList.toggle('status-online', isOnline);
     elNetworkStatus.classList.toggle('status-offline', !isOnline);
-    elNetworkStatusText.textContent = isOnline ? '已連線' : '離線模式';
+
+    if (!isOnline) {
+      elNetworkStatusText.textContent = '離線模式';
+    } else if (syncInfo.status === 'syncing') {
+      elNetworkStatusText.textContent = '雲端同步中...';
+    } else if (syncInfo.configured && syncInfo.status === 'synced') {
+      elNetworkStatusText.textContent = '已連線 · 已同步';
+    } else {
+      elNetworkStatusText.textContent = '已連線';
+    }
+  }
+
+  function renderSyncUi(syncStatus) {
+    if (!elSyncStatusBadge) return;
+    elSyncStatusBadge.textContent = syncStatus.message;
+    elSyncStatusBadge.className = 'badge';
+
+    if (syncStatus.status === 'synced') {
+      elSyncStatusBadge.classList.add('badge-success');
+    } else if (syncStatus.status === 'syncing') {
+      elSyncStatusBadge.classList.add('badge-info');
+    } else if (syncStatus.status === 'pending') {
+      elSyncStatusBadge.classList.add('badge-warn');
+    } else if (syncStatus.status === 'error') {
+      elSyncStatusBadge.classList.add('badge-error');
+    }
+
+    if (document.activeElement !== elInputGistId && syncStatus.gistId) {
+      elInputGistId.value = syncStatus.gistId;
+    }
+
+    elSummaryLastSync.textContent = syncStatus.lastSyncedAt
+      ? formatDateTime(syncStatus.lastSyncedAt)
+      : '尚未同步';
+
+    const busy = syncStatus.status === 'syncing';
+    elBtnSyncSave.disabled = busy;
+    elBtnSyncPull.disabled = busy || !syncStatus.configured;
+    elBtnSyncPush.disabled = busy || !syncStatus.configured;
+    elBtnSyncClear.disabled = busy || !syncStatus.configured;
+
+    updateNetworkStatus();
+  }
+
+  function populateSyncFormFromConfig() {
+    const cfg = CloudSyncAdapter.getConfig();
+    elInputGistToken.value = cfg.token;
+    elInputGistId.value = cfg.gistId;
+    elToggleAutoSync.checked = cfg.autoSync;
+    renderSyncUi(CloudSyncAdapter.getStatus());
+  }
+
+  async function initStoragePersistence() {
+    const result = await StoragePersistence.requestPersistence();
+    if (elSummaryStoragePersist) {
+      elSummaryStoragePersist.textContent = result.statusText;
+    }
   }
 
   function registerServiceWorker() {
@@ -2105,11 +2615,75 @@
     window.addEventListener('online', () => {
       updateNetworkStatus();
       showToast('已恢復網路連線');
+      const syncStatus = CloudSyncAdapter.getStatus();
+      if (syncStatus.configured && syncStatus.autoSync) {
+        CloudSyncAdapter.syncNow({ mode: 'auto', silent: true }).then((res) => {
+          if (res.ok && res.action === 'pulled') {
+            showToast('已從雲端自動同步最新設定');
+          } else if (res.ok && (res.action === 'pushed' || res.action === 'created')) {
+            showToast('離線變更已自動備份至雲端');
+          }
+        });
+      }
     });
 
     window.addEventListener('offline', () => {
       updateNetworkStatus();
       showToast('目前為離線模式，仍可正常練習與自動儲存');
+    });
+
+    // GitHub Secret Gist 同步表單互動
+    elBtnToggleTokenVis.addEventListener('click', () => {
+      const isPassword = elInputGistToken.type === 'password';
+      elInputGistToken.type = isPassword ? 'text' : 'password';
+      elBtnToggleTokenVis.textContent = isPassword ? '隱藏' : '顯示';
+    });
+
+    elToggleAutoSync.addEventListener('change', () => {
+      CloudSyncAdapter.saveConfig({ autoSync: elToggleAutoSync.checked });
+      showToast(elToggleAutoSync.checked ? '已啟用變更後自動背景同步' : '已切換為手動同步');
+    });
+
+    elBtnSyncSave.addEventListener('click', async () => {
+      const token = elInputGistToken.value.trim();
+      const gistId = elInputGistId.value.trim();
+      if (!token) {
+        showToast('請先輸入具備 gist 權限的 GitHub Token');
+        elInputGistToken.focus();
+        return;
+      }
+
+      CloudSyncAdapter.saveConfig({
+        token,
+        gistId,
+        autoSync: elToggleAutoSync.checked
+      });
+
+      const res = await CloudSyncAdapter.syncNow({ mode: 'auto', silent: false });
+      if (res.reason) showToast(res.reason);
+      populateSyncFormFromConfig();
+    });
+
+    elBtnSyncPull.addEventListener('click', async () => {
+      if (!confirm('確定要從雲端 Secret Gist 還原設定並覆蓋目前本機狀態嗎？')) return;
+      selectedCellKey = null;
+      const res = await CloudSyncAdapter.syncNow({ mode: 'force-pull', silent: false });
+      if (res.reason) showToast(res.reason);
+    });
+
+    elBtnSyncPush.addEventListener('click', async () => {
+      const res = await CloudSyncAdapter.syncNow({ mode: 'force-push', silent: false });
+      if (res.reason) showToast(res.reason);
+      populateSyncFormFromConfig();
+    });
+
+    elBtnSyncClear.addEventListener('click', () => {
+      if (!confirm('確定要清除此裝置的 GitHub Token 與同步綁定嗎？（不會刪除 GitHub 上的私人 Gist）')) {
+        return;
+      }
+      CloudSyncAdapter.clearConfig();
+      populateSyncFormFromConfig();
+      showToast('已清除本機雲端同步設定');
     });
 
     elBtnToggleCircle.addEventListener('click', () => {
@@ -2267,6 +2841,7 @@
     CircleOfFifthsRenderer,
     FretboardRenderer,
     StateStore,
+    StoragePersistence,
     inputModule,
     CloudSyncAdapter
   };
@@ -2274,11 +2849,32 @@
   function init() {
     buildRootSelectorButtons();
     const initialState = StateStore.load();
-    StateStore.subscribe(renderApp);
+    CloudSyncAdapter.loadConfig();
+    CloudSyncAdapter.subscribeStatus(renderSyncUi);
+
+    StateStore.subscribe((nextState, changeMeta) => {
+      renderApp(nextState);
+      if (changeMeta && changeMeta.shouldSync) {
+        CloudSyncAdapter.scheduleAutoPush();
+      }
+    });
+
     bindEvents();
+    populateSyncFormFromConfig();
     updateNetworkStatus();
     renderApp(initialState);
     registerServiceWorker();
+    initStoragePersistence();
+
+    // 啟動時若已設定 Token 且在線，背景靜默執行雙向同步
+    const syncStatus = CloudSyncAdapter.getStatus();
+    if (syncStatus.configured && syncStatus.autoSync && navigator.onLine) {
+      CloudSyncAdapter.syncNow({ mode: 'auto', silent: true }).then((res) => {
+        if (res.ok && res.action === 'pulled') {
+          showToast('已自動從雲端同步最新設定');
+        }
+      });
+    }
   }
 
   init();

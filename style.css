@@ -932,9 +932,102 @@ button:focus-visible {
 }
 
 .setting-field label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.inline-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inline-link:hover {
+  text-decoration: underline;
+}
+
+.input-with-btn {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.input-with-btn input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.btn-inline-action {
+  flex-shrink: 0;
+  min-width: 68px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch-min);
+  padding: 6px 10px;
+  margin-bottom: 12px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sync-meta-line {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.sync-meta-line strong {
+  color: var(--text-primary);
+}
+
+.badge-success {
+  background-color: var(--online-bg);
+  border-color: var(--online-border);
+  color: var(--online-text);
+}
+
+.badge-warn {
+  background-color: var(--offline-bg);
+  border-color: var(--offline-border);
+  color: var(--offline-text);
+}
+
+.badge-error {
+  background-color: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.state-summary-wide {
+  grid-column: 1 / -1;
+}
+
+.arch-slots-compact {
+  grid-template-columns: 1fr !important;
 }
 
 .state-summary-list {

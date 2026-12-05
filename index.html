@@ -336,17 +336,96 @@
                 <span>離線快取狀態</span>
                 <strong id="summary-sw-status">檢查中...</strong>
               </div>
+              <div class="state-summary-item state-summary-wide">
+                <span>瀏覽器永久儲存保護（防清除）</span>
+                <strong id="summary-storage-persist">檢查中...</strong>
+              </div>
             </div>
           </article>
 
           <article class="card">
             <div class="card-header">
-              <h2>本機資料備份與還原</h2>
+              <h2>雲端自動同步（GitHub Secret Gist）</h2>
+              <span id="sync-status-badge" class="badge">未設定</span>
+            </div>
+
+            <p class="card-desc">
+              輸入僅具 <code>gist</code> 權限的 GitHub Token，即可於連網時自動背景同步 <code>AppState</code> 至你的私人 Secret Gist，避免快取清除並跨裝置（iPad／Android／電腦）自動恢復設定。Token 僅存於本機，絕不包含在備份檔中。
+            </p>
+
+            <div class="setting-field">
+              <label for="input-gist-token">
+                GitHub Token（僅需 <code>gist</code> 權限）
+                <a
+                  href="https://github.com/settings/tokens/new?scopes=gist&description=Guitar%20Triad%20Trainer%20Sync"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-link"
+                >點此快速產生 Token ↗</a>
+              </label>
+              <div class="input-with-btn">
+                <input
+                  type="password"
+                  id="input-gist-token"
+                  placeholder="貼上 ghp_ 開頭的 Personal Access Token"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="btn-toggle-token-vis"
+                  class="btn btn-secondary btn-inline-action"
+                  aria-label="顯示或隱藏 Token"
+                >
+                  顯示
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-field">
+              <label for="input-gist-id">Secret Gist ID（選填，留空將自動偵測或建立）</label>
+              <input
+                type="text"
+                id="input-gist-id"
+                placeholder="首次同步後自動填入，換裝置只需貼 Token 即可自動找回"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
+
+            <label class="toggle-row" for="toggle-auto-sync">
+              <input type="checkbox" id="toggle-auto-sync" checked>
+              <span>變更設定後自動背景同步（防抖 2 秒，離線自動排隊補傳）</span>
+            </label>
+
+            <div class="sync-meta-line">
+              <span>最近雲端同步：<strong id="summary-last-sync">尚未同步</strong></span>
+            </div>
+
+            <div class="action-group">
+              <button type="button" id="btn-sync-save" class="btn btn-primary">
+                儲存並立即同步
+              </button>
+              <button type="button" id="btn-sync-pull" class="btn btn-secondary">
+                從雲端還原
+              </button>
+              <button type="button" id="btn-sync-push" class="btn btn-secondary">
+                強制上傳本機
+              </button>
+              <button type="button" id="btn-sync-clear" class="btn btn-danger">
+                清除同步設定
+              </button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>本機 JSON 手動備份與還原</h2>
               <span id="summary-last-backup" class="badge">尚未備份</span>
             </div>
 
             <p class="card-desc">
-              所有練習設定封裝於單一 <code>AppState</code> JSON 物件並即時儲存於本機 <code>localStorage</code>。建議定期匯出備份檔，避免 iOS Safari 長時間未開啟自動清除快取。
+              除了自動雲端同步外，亦可隨時一鍵匯出純 JSON 備份檔至 iPad「檔案」或 iCloud Drive 留存。
             </p>
 
             <div class="action-group">
@@ -370,24 +449,24 @@
             </div>
           </article>
 
-          <article class="card card-full">
+          <article class="card">
             <div class="card-header">
-              <h2>模組擴充與雲端同步預留介面</h2>
-              <span class="badge badge-info">Offline-First 架構就緒</span>
+              <h2>Offline-First 架構狀態</h2>
+              <span class="badge badge-info">雙層防遺失已啟用</span>
             </div>
 
-            <div class="arch-slots">
+            <div class="arch-slots arch-slots-compact">
               <div class="arch-slot">
-                <h3>inputModule（輸入端擴充介面）</h3>
-                <p>已整合 12 鍵根音列、五度圈、弦組、把位範圍、轉位篩選與 Up &amp; Down 控制，預留 <code>registerCustomInput()</code> 供日後擴充。</p>
+                <h3>1. 本機永久儲存保護</h3>
+                <p>啟動時自動呼叫 <code>navigator.storage.persist()</code>，搭配主畫面獨立 PWA 豁免 iPadOS 7 天清除規則。</p>
               </div>
               <div class="arch-slot">
-                <h3>CloudSyncAdapter（跨裝置雲端同步）</h3>
-                <p>已預留 <code>pushToCloud()</code>、<code>pullFromCloud()</code> 與 <code>updatedAt</code> 版本時間戳，未來可直接串接 Google Apps Script 或雲端資料庫。</p>
+                <h3>2. CloudSyncAdapter（GitHub Secret Gist）</h3>
+                <p>已實作 <code>pushToCloud()</code>、<code>pullFromCloud()</code> 與 <code>updatedAt</code> 雙向比對，離線自動排隊、恢復連線補同步。</p>
               </div>
               <div class="arch-slot">
-                <h3>未來練習模組插槽</h3>
-                <p>底部導覽列與 <code>AppState.extensions</code> 保留擴充欄位，方便後續加入 Spread Voicings、音階疊加與 Web Audio 發聲。</p>
+                <h3>3. inputModule 擴充介面</h3>
+                <p>預留 <code>registerCustomInput()</code> 與 <code>AppState.extensions</code>，後續可無痛擴充發聲、音階與練習紀錄。</p>
               </div>
             </div>
           </article>

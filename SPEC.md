@@ -30,8 +30,8 @@
 * **輸入端**：以畫面上方的和弦與練習篩選參數點選及五度圈為主；程式架構預留獨立的 `inputModule` 介面，方便後續擴充自訂輸入（如和弦進行編排、練習計時、筆記輸入等）。
 * **輸出端**：純粹在 iPad 畫面內即時視覺化呈現，不需產生外部報表。
 * **資料保存與跨裝置同步規劃（Offline-First 擴充架構）**：
-  * **第一階段（現階段實作）**：所有狀態與練習設定封裝於單一 `AppState` JSON 物件中，即時寫入 `localStorage`，並提供「一鍵匯出 / 匯入 JSON 備份檔」功能，防止 iOS Safari 7 天未開啟清除快取導致狀態遺失。
-  * **第二階段（預留未來擴充）**：在 `app.js` 中預留 `CloudSyncAdapter` 介面（包含 `pushToCloud()` 與 `pullFromCloud()` 空方法與資料版本時間戳 `updatedAt`），未來可無痛串接 Google Apps Script 或雲端資料庫，實現 iPad、Windows 筆電與手機之間的自動同步與雲端備份。
+  * **本機持久化保護**：所有狀態與練習設定封裝於單一 `AppState` JSON 物件中即時寫入 `localStorage`，並於啟動時自動請求 `navigator.storage.persist()` 永久儲存保護，搭配「一鍵匯出 / 匯入 JSON 備份檔」防資料遺失。
+  * **自動雲端同步（GitHub Secret Gist）**：於 `app.js` 實作 `CloudSyncAdapter`（含 `pushToCloud()`、`pullFromCloud()`、自動偵測／建立私人 Secret Gist、基於 `updatedAt` 時間戳的雙向同步、變更後 2 秒防抖背景自動上傳與離線補傳）。GitHub Token 僅存於本機獨立設定鍵，絕不混入 `AppState` 或匯出 JSON 備份檔。
 
 ## 4. 進階練習過濾模組（Triad Practice Filters）
 
