@@ -202,47 +202,59 @@ canvas {
   margin: 0 2px;
 }
 
-/* 連線／離線狀態燈號 */
-.status-pill {
+/* 右上角連線／離線純圓點狀態燈號（無文字敘述，維持 44×44 觸控區） */
+.status-dot-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
+  justify-content: center;
   border: 1px solid transparent;
 }
 
-.status-pill.status-online {
+.status-dot-btn.status-online {
   background-color: var(--online-bg);
   border-color: var(--online-border);
-  color: var(--online-text);
 }
 
-.status-pill.status-offline {
+.status-dot-btn.status-syncing {
+  background-color: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.status-dot-btn.status-offline {
   background-color: var(--offline-bg);
   border-color: var(--offline-border);
-  color: var(--offline-text);
 }
 
 .status-dot {
-  width: 9px;
-  height: 9px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
 .status-online .status-dot {
   background-color: var(--online-dot);
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.9);
+}
+
+.status-syncing .status-dot {
+  background-color: var(--accent);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
+  animation: pulse-sync 1s ease-in-out infinite;
 }
 
 .status-offline .status-dot {
   background-color: var(--offline-dot);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.9);
+}
+
+@keyframes pulse-sync {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
 }
 
 /* 主內容滾動區 */
@@ -962,7 +974,7 @@ body.is-focus-mode .btn-focus-metro {
   padding: 0 2px;
 }
 
-/* 指板卡片下方：Close Voicings Up & Down 步進條（常駐顯示） */
+/* 指板卡片下方：Close Voicings Up & Down 步進條（單鍵收納，點擊展開） */
 .control-row-voicing {
   flex-wrap: wrap;
   justify-content: space-between;
@@ -975,7 +987,46 @@ body.is-focus-mode .btn-focus-metro {
 }
 
 .control-row-voicing[hidden] {
-  display: none;
+  display: none !important;
+}
+
+.fretboard-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+
+.footer-left-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.btn-voicing-drawer {
+  min-height: var(--touch-min);
+  padding: 0 13px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.btn-voicing-drawer:hover {
+  background-color: #273549;
+}
+
+.btn-voicing-drawer.is-open {
+  background-color: var(--voicing-soft);
+  border-color: rgba(167, 139, 250, 0.6);
+  color: #ede9fe;
 }
 
 .voicing-stepper {
@@ -1695,6 +1746,32 @@ body.is-focus-mode .fretboard-stage.is-standard {
   .btn-nudge-sm {
     min-width: 28px;
     padding: 0 4px;
+  }
+
+  /* 展開後的「行進」控制列在 1024px 寬度下保持俐落單排 */
+  .control-row-voicing {
+    padding: 5px 8px;
+    gap: 5px 6px;
+  }
+
+  .control-row-voicing .seg-btn {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+
+  .control-row-voicing .btn-step {
+    min-width: 36px;
+    padding: 0 8px;
+  }
+
+  .control-row-voicing .step-readout {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .control-row-voicing .btn-autoplay {
+    padding: 0 9px;
+    font-size: 12px;
   }
 }
 

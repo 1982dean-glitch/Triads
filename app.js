@@ -374,6 +374,7 @@
         maxFret: 15
       },
       voicing: {
+        drawerOpen: false,
         traversalEnabled: false,
         direction: 'up-down', // 'up' | 'down' | 'up-down'
         viewStyle: 'all', // 'all' | 'step'
@@ -514,6 +515,7 @@
         maxFret: range.maxFret
       },
       voicing: {
+        drawerOpen: Boolean(raw.voicing?.drawerOpen),
         traversalEnabled,
         direction: ['up', 'down', 'up-down'].includes(direction) ? direction : 'up-down',
         viewStyle: viewStyle === 'step' ? 'step' : 'all',
@@ -1447,6 +1449,12 @@
             s.filters.minFret = nextMin;
             s.filters.maxFret = nextMax;
             s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'TOGGLE_VOICING_DRAWER':
+          StateStore.update((s) => {
+            s.voicing.drawerOpen =
+              typeof payload === 'boolean' ? payload : !s.voicing.drawerOpen;
           });
           break;
         case 'TOGGLE_TRAVERSAL':
@@ -2406,6 +2414,9 @@
   const elLabelMaxFret = document.getElementById('label-max-fret');
 
   const elCloseVoicingBar = document.getElementById('close-voicing-bar');
+  const elBtnToggleVoicingDrawer = document.getElementById('btn-toggle-voicing-drawer');
+  const elVoicingDrawerBtnText = document.getElementById('voicing-drawer-btn-text');
+  const elVoicingDrawerChevron = document.getElementById('voicing-drawer-chevron');
   const elBtnVoicingPrev = document.getElementById('btn-voicing-prev');
   const elBtnVoicingNext = document.getElementById('btn-voicing-next');
   const elBtnVoicingAutoplay = document.getElementById('btn-voicing-autoplay');
@@ -2785,8 +2796,20 @@
     elBtnToggleCircle.setAttribute('aria-pressed', String(showCircle));
     elCirclePanel.hidden = !showCircle;
     elPracticeLayout.classList.toggle('has-circle', showCircle);
+
+    const isVoicingDrawerOpen = Boolean(state.voicing.drawerOpen);
     if (elCloseVoicingBar) {
-      elCloseVoicingBar.hidden = false;
+      elCloseVoicingBar.hidden = !isVoicingDrawerOpen;
+    }
+    if (elBtnToggleVoicingDrawer) {
+      elBtnToggleVoicingDrawer.classList.toggle('is-open', isVoicingDrawerOpen);
+      elBtnToggleVoicingDrawer.setAttribute('aria-expanded', String(isVoicingDrawerOpen));
+    }
+    if (elVoicingDrawerBtnText) {
+      elVoicingDrawerBtnText.textContent = isVoicingDrawerOpen ? '收合行進' : '行進控制';
+    }
+    if (elVoicingDrawerChevron) {
+      elVoicingDrawerChevron.textContent = isVoicingDrawerOpen ? '▴' : '▾';
     }
 
     if (showCircle) {
@@ -3046,21 +3069,33 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function getDetailedNetworkStatusText() {
+    const isOnline = navigator.onLine;
+    const syncInfo = CloudSyncAdapter.getStatus();
+    if (!isOnline) return '離線模式（本機自動儲存正常運作）';
+    if (syncInfo.status === 'syncing') return '雲端同步中...';
+    if (syncInfo.configured && syncInfo.status === 'synced') {
+      return '已連線 · GitHub Gist 已同步';
+    }
+    if (syncInfo.configured && syncInfo.status === 'error') {
+      return '已連線 · 雲端同步異常（請至設定頁檢查 Token）';
+    }
+    return '已連線';
+  }
+
   function updateNetworkStatus() {
     const isOnline = navigator.onLine;
     const syncInfo = CloudSyncAdapter.getStatus();
-    elNetworkStatus.classList.toggle('status-online', isOnline);
+    const isSyncing = isOnline && syncInfo.status === 'syncing';
+
+    elNetworkStatus.classList.toggle('status-online', isOnline && !isSyncing);
+    elNetworkStatus.classList.toggle('status-syncing', isSyncing);
     elNetworkStatus.classList.toggle('status-offline', !isOnline);
 
-    if (!isOnline) {
-      elNetworkStatusText.textContent = '離線模式';
-    } else if (syncInfo.status === 'syncing') {
-      elNetworkStatusText.textContent = '雲端同步中...';
-    } else if (syncInfo.configured && syncInfo.status === 'synced') {
-      elNetworkStatusText.textContent = '已連線 · 已同步';
-    } else {
-      elNetworkStatusText.textContent = '已連線';
-    }
+    const statusText = getDetailedNetworkStatusText();
+    elNetworkStatusText.textContent = statusText;
+    elNetworkStatus.title = statusText;
+    elNetworkStatus.setAttribute('aria-label', statusText);
   }
 
   function renderSyncUi(syncStatus) {
@@ -3406,6 +3441,14 @@
     elBtnVoicingNext.addEventListener('click', () => stepVoicing(1));
     elBtnVoicingAutoplay.addEventListener('click', toggleAutoplay);
 
+    elBtnToggleVoicingDrawer?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_VOICING_DRAWER');
+    });
+
+    elNetworkStatus?.addEventListener('click', () => {
+      showToast(getDetailedNetworkStatusText());
+    });
+
     tabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         if (btn.dataset.target !== 'view-fretboard') stopAutoplay(true);
@@ -3426,8 +3469,8 @@
       showToast('已更新自動步進間隔');
     });
 
-    elBtnExportHeader.addEventListener('click', exportAppStateJson);
-    elBtnExportPanel.addEventListener('click', exportAppStateJson);
+    elBtnExportHeader?.addEventListener('click', exportAppStateJson);
+    elBtnExportPanel?.addEventListener('click', exportAppStateJson);
 
     elInputImport.addEventListener('change', (e) => {
       importAppStateJson(e.target.files?.[0]);

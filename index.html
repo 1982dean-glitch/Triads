@@ -75,24 +75,16 @@
 
         <button
           type="button"
-          id="btn-export-json"
-          class="btn btn-header-export"
-          aria-label="一鍵匯出 JSON 備份"
-        >
-          <span aria-hidden="true">⬇</span>
-          <span class="btn-label-text">匯出備份</span>
-        </button>
-
-        <div
           id="network-status"
-          class="status-pill status-online"
+          class="btn status-dot-btn status-online"
           role="status"
           aria-live="polite"
-          title="目前網路連線狀態"
+          title="已連線（點擊查看同步狀態）"
+          aria-label="已連線"
         >
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="network-status-text">已連線</span>
-        </div>
+          <span id="network-status-text" class="sr-only">已連線</span>
+        </button>
       </div>
     </header>
 
@@ -356,8 +348,8 @@
               <div id="fretboard-stage" class="fretboard-stage"></div>
             </div>
 
-            <!-- Close Voicings Up & Down 行進控制列（常駐顯示於指板正下方） -->
-            <div id="close-voicing-bar" class="control-row control-row-voicing">
+            <!-- Close Voicings Up & Down 行進控制列（點擊左下角「行進控制」按鈕展開） -->
+            <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
               <div class="tool-group">
                 <span class="control-label" id="direction-label">行進</span>
                 <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="direction-label">
@@ -386,8 +378,21 @@
               </div>
             </div>
 
-            <div class="fretboard-footer">
-              <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
+            <div class="fretboard-footer fretboard-footer-bar">
+              <div class="footer-left-group">
+                <button
+                  type="button"
+                  id="btn-toggle-voicing-drawer"
+                  class="btn btn-voicing-drawer"
+                  aria-expanded="false"
+                  aria-controls="close-voicing-bar"
+                >
+                  <span aria-hidden="true">⇅</span>
+                  <span id="voicing-drawer-btn-text">行進控制</span>
+                  <span id="voicing-drawer-chevron" aria-hidden="true">▾</span>
+                </button>
+                <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
+              </div>
               <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
               <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
             </div>
