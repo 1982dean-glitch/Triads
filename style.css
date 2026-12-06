@@ -384,16 +384,382 @@ button:focus-visible {
   color: var(--text-muted);
 }
 
-/* 控制面板（iPad 橫向緊湊編排，不擠壓中央指板） */
-.control-panel {
+/* 緊湊左右雙區控制帶：左（方案 B 根音收合＋全部篩選）｜右（方案 C 進階節拍器） */
+.top-deck-hybrid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.deck-panel {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 6px 10px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 5px;
+  min-width: 0;
+  position: relative;
+}
+
+.deck-panel-metronome {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: linear-gradient(160deg, #162336 0%, #13222d 100%);
+}
+
+.deck-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.deck-row-between {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.deck-row-tight {
+  gap: 5px;
+}
+
+.mini-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+/* 方案 B 根音收合器＋彈出式 12 半音快選浮層 */
+.root-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.root-dropdown-btn {
+  min-height: var(--touch-min);
+  padding: 0 11px;
+  background-color: var(--tone-root);
+  border: 1px solid var(--tone-root-ring);
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 800;
+  border-radius: 9px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.root-dropdown-btn:hover {
+  filter: brightness(1.08);
+}
+
+.btn-mini-step {
+  min-width: 34px;
+  min-height: var(--touch-min);
+  padding: 0 6px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.root-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 50;
+  width: min(376px, calc(100vw - 28px));
+  padding: 10px;
+  background-color: #162235;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+}
+
+.root-popover[hidden] {
+  display: none !important;
+}
+
+.root-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.btn-popover-close {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.root-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+/* 緊湊分段晶片按鈕群組（高度嚴守 >= 44px） */
+.chip-group {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.chip-btn {
+  min-height: var(--touch-min);
+  padding: 0 8px;
+  background-color: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  gap: 4px;
+}
+
+.chip-btn:hover {
+  color: var(--text-primary);
+}
+
+.chip-btn.is-active {
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.type-group-compact .type-btn {
+  min-height: var(--touch-min);
+  padding: 0 8px;
+  background-color: transparent;
+  border: none;
+}
+
+.type-group-compact .type-btn.is-active {
+  background-color: var(--accent-strong);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.chip-btn.is-metro-active {
+  background-color: rgba(16, 185, 129, 0.24);
+  color: #a7f3d0;
+  box-shadow: inset 0 0 0 1px #34d399;
+}
+
+/* 緊湊把位微調器 */
+.range-nudge-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.btn-nudge-sm {
+  min-width: 32px;
+  min-height: var(--touch-min);
+  padding: 0 6px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.nudge-val-sm {
+  min-width: 22px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 方案 C 進階互動切分節拍器 */
+.metro-play-btn {
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border-radius: 9px;
+  background-color: #059669;
+  border: 1px solid #34d399;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.metro-play-btn.is-playing {
+  background-color: #dc2626;
+  border-color: #fca5a5;
+}
+
+.metro-bpm-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px 3px;
+}
+
+.metro-bpm-val {
+  min-width: 48px;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.metro-bpm-unit {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.metro-bpm-step {
+  min-width: 31px;
+  min-height: var(--touch-min);
+  padding: 0 5px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.metro-tap-btn {
+  min-height: var(--touch-min);
+  padding: 0 9px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.metro-tap-btn:active {
+  background-color: rgba(16, 185, 129, 0.28);
+  border-color: #34d399;
+}
+
+.sync-pads {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sync-pads.beats-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sync-pads.beats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sync-pads.beats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sync-pads.beats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+.sync-pad {
+  min-height: var(--touch-min);
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-control);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 800;
+  flex-direction: column;
+  gap: 0;
+  padding: 2px 3px;
+  line-height: 1.15;
+  transition: transform 0.06s ease, box-shadow 0.08s ease, background-color 0.12s ease;
+}
+
+.sync-pad.is-strong {
+  background-color: rgba(16, 185, 129, 0.24);
+  border-color: #34d399;
+  color: #d1fae5;
+}
+
+.sync-pad.is-normal {
+  background-color: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.sync-pad.is-sync {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.sync-pad.is-rest {
+  opacity: 0.42;
+  border-style: dashed;
+}
+
+.sync-pad.is-beat-now {
+  transform: scale(1.04);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 14px rgba(52, 211, 153, 0.7);
+  filter: brightness(1.25);
+}
+
+.sync-pad small {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+/* 清爽放大模式專用的節拍器迷你按鈕 */
+.focus-actions-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-focus-metro {
+  display: none;
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  background-color: rgba(16, 185, 129, 0.2);
+  border: 1px solid #34d399;
+  color: #d1fae5;
+  font-size: 13.5px;
+  font-weight: 800;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.btn-focus-metro.is-playing {
+  background-color: rgba(220, 38, 38, 0.24);
+  border-color: #fca5a5;
+  color: #fecaca;
+}
+
+body.is-focus-mode .btn-focus-metro {
+  display: inline-flex;
 }
 
 .control-row {
@@ -793,9 +1159,9 @@ button:focus-visible {
   color: #e0f2fe;
 }
 
-/* 清爽最大化模式（Focus Mode）：隱藏頂部與控制列，指板卡片全螢幕鋪滿 */
+/* 清爽最大化模式（Focus Mode）：隱藏頂部與上方雙區，指板卡片全螢幕鋪滿 */
 body.is-focus-mode .app-header,
-body.is-focus-mode .control-panel,
+body.is-focus-mode .top-deck-hybrid,
 body.is-focus-mode .circle-card {
   display: none !important;
 }
@@ -1262,6 +1628,76 @@ body.is-focus-mode .fretboard-stage.is-standard {
   display: none;
 }
 
+/* 1024px 標準 iPad 橫向微調（確保左右雙區精準維持 3 列不折行，指板與行進列一頁完整呈現） */
+@media (max-width: 1180px) {
+  .top-deck-hybrid {
+    grid-template-columns: 1.16fr 1fr;
+    gap: 6px;
+  }
+
+  .deck-panel {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .deck-row {
+    gap: 4px;
+  }
+
+  .mini-label {
+    font-size: 11.5px;
+  }
+
+  .root-dropdown-btn {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .btn-mini-step {
+    min-width: 28px;
+    padding: 0 4px;
+  }
+
+  .type-group-compact .type-zh {
+    display: none;
+  }
+
+  .type-group-compact .type-btn {
+    padding: 0 6px;
+  }
+
+  .chip-btn {
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+
+  .metro-play-btn {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
+  .metro-bpm-step {
+    min-width: 25px;
+    padding: 0 3px;
+    font-size: 11px;
+  }
+
+  .metro-bpm-val {
+    min-width: 38px;
+    font-size: 14.5px;
+  }
+
+  .metro-tap-btn {
+    padding: 0 6px;
+    font-size: 11.5px;
+  }
+
+  .btn-nudge-sm {
+    min-width: 28px;
+    padding: 0 4px;
+  }
+}
+
 /* 直向平板與較窄螢幕響應式調整 */
 @media (max-width: 1080px) {
   .brand-subtitle {
@@ -1270,12 +1706,12 @@ body.is-focus-mode .fretboard-stage.is-standard {
 }
 
 @media (max-width: 960px) {
-  .practice-layout.has-circle {
+  .top-deck-hybrid {
     grid-template-columns: 1fr;
   }
 
-  .root-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+  .practice-layout.has-circle {
+    grid-template-columns: 1fr;
   }
 
   .control-row {

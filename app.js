@@ -380,6 +380,13 @@
         stepIndex: 0,
         autoplayMs: 2500
       },
+      metronome: {
+        bpm: 100,
+        timeSignature: '4/4', // '2/4' | '3/4' | '4/4' | '6/8'
+        subdivision: 'quarter', // 'quarter' | 'eighth' | 'triplet' | 'sixteenth'
+        syncopation: 'straight', // 'straight' | 'offbeat' | 'dotted' | 'swing'
+        beatStates: ['strong', 'normal', 'normal', 'normal']
+      },
       ui: {
         activeTab: 'view-fretboard'
       },
@@ -391,6 +398,42 @@
         lastSyncAt: null
       }
     };
+  }
+
+  const TIME_SIGNATURE_BEATS = { '2/4': 2, '3/4': 3, '4/4': 4, '6/8': 6 };
+  const VALID_BEAT_STATES = ['strong', 'normal', 'sync', 'rest'];
+
+  function createDefaultBeatStates(timeSig) {
+    const count = TIME_SIGNATURE_BEATS[timeSig] || 4;
+    return Array.from({ length: count }, (_, idx) => {
+      if (idx === 0) return 'strong';
+      if (timeSig === '6/8' && idx === 3) return 'normal';
+      return 'normal';
+    });
+  }
+
+  function sanitizeMetronomeState(rawMetro) {
+    const timeSignature = TIME_SIGNATURE_BEATS[rawMetro?.timeSignature]
+      ? rawMetro.timeSignature
+      : '4/4';
+    const beatCount = TIME_SIGNATURE_BEATS[timeSignature];
+    const bpmNum = Number(rawMetro?.bpm);
+    const bpm = Number.isFinite(bpmNum) ? Math.max(40, Math.min(240, Math.round(bpmNum))) : 100;
+    const subdivision = ['quarter', 'eighth', 'triplet', 'sixteenth'].includes(rawMetro?.subdivision)
+      ? rawMetro.subdivision
+      : 'quarter';
+    const syncopation = ['straight', 'offbeat', 'dotted', 'swing'].includes(rawMetro?.syncopation)
+      ? rawMetro.syncopation
+      : 'straight';
+
+    let beatStates = createDefaultBeatStates(timeSignature);
+    if (Array.isArray(rawMetro?.beatStates) && rawMetro.beatStates.length === beatCount) {
+      beatStates = rawMetro.beatStates.map((st, idx) =>
+        VALID_BEAT_STATES.includes(st) ? st : idx === 0 ? 'strong' : 'normal'
+      );
+    }
+
+    return { bpm, timeSignature, subdivision, syncopation, beatStates };
   }
 
   function clampFretRange(minVal, maxVal, totalFrets) {
@@ -477,6 +520,7 @@
         stepIndex: Number.isInteger(stepIndex) && stepIndex >= 0 ? stepIndex : 0,
         autoplayMs: [1500, 2500, 4000].includes(autoplayMs) ? autoplayMs : 2500
       },
+      metronome: sanitizeMetronomeState(raw.metronome),
       ui: {
         activeTab: ['view-fretboard', 'view-settings'].includes(activeTab)
           ? activeTab
@@ -1028,6 +1072,268 @@
   })();
 
   /* ==========================================================================
+   * 3.5 高精度離線節拍器引擎（MetronomeEngine）
+   *     採用 Web Audio API Lookahead 排程，支援 BPM、拍號、音符細分、切分與互動拍點
+   * ========================================================================== */
+  const MetronomeEngine = (() => {
+    let audioCtx = null;
+    let isPlaying = false;
+    let schedulerTimer = null;
+    let nextBeatTime = 0;
+    let currentBeatIndex = 0;
+    const visualTimers = new Set();
+    let onVisualBeatCb = null;
+    let onPlayStateChangeCb = null;
+    let tapTimestamps = [];
+
+    const LOOKAHEAD_MS = 25;
+    const SCHEDULE_AHEAD_SEC = 0.12;
+
+    function ensureAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    // 合成清脆木魚／機械節拍音色（純 Web Audio，完全離線）
+    function playTone(time, kind) {
+      if (!audioCtx) return;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      let freq = 960;
+      let peakGain = 0.42;
+      let duration = 0.036;
+      let wave = 'triangle';
+
+      if (kind === 'strong') {
+        freq = 1520;
+        peakGain = 0.65;
+        duration = 0.045;
+        wave = 'triangle';
+      } else if (kind === 'normal') {
+        freq = 980;
+        peakGain = 0.42;
+        duration = 0.035;
+        wave = 'triangle';
+      } else if (kind === 'sync') {
+        // 切分強調音：清亮高辨識度
+        freq = 1280;
+        peakGain = 0.56;
+        duration = 0.04;
+        wave = 'sine';
+      } else if (kind === 'soft') {
+        freq = 760;
+        peakGain = 0.18;
+        duration = 0.024;
+        wave = 'sine';
+      } else {
+        // subdivision 弱細分音
+        freq = 660;
+        peakGain = 0.22;
+        duration = 0.022;
+        wave = 'sine';
+      }
+
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, time);
+      // 極短的音高下墜包絡，模擬木頭敲擊瞬態
+      osc.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.68), time + duration);
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(peakGain, time + 0.0025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(time);
+      osc.stop(time + duration + 0.01);
+    }
+
+    // 計算單一拍內的所有音符與切分時間偏移（相對於該拍起始點 0..1 比例）
+    function buildBeatEvents(beatState, subdivision, syncopation) {
+      if (beatState === 'rest') return [];
+
+      const events = [];
+      const baseKind = beatState === 'strong' ? 'strong' : 'normal';
+
+      if (syncopation === 'offbeat') {
+        // 反拍切分：正拍輕底拍（強拍稍清亮），後半拍 50% 發出鮮明切分強調音
+        events.push({ frac: 0, kind: beatState === 'strong' ? 'normal' : 'soft' });
+        events.push({ frac: 0.5, kind: 'sync' });
+        if (subdivision === 'sixteenth') {
+          events.push({ frac: 0.25, kind: 'sub' });
+          events.push({ frac: 0.75, kind: 'sub' });
+        } else if (subdivision === 'triplet') {
+          events.push({ frac: 1 / 3, kind: 'sub' });
+          events.push({ frac: 2 / 3, kind: 'sub' });
+        }
+        return events;
+      }
+
+      if (syncopation === 'dotted') {
+        // 附點切分：0% 正拍 + 75%（附點八分後之十六分切分點）清脆強調
+        events.push({ frac: 0, kind: baseKind });
+        events.push({ frac: 0.75, kind: 'sync' });
+        if (subdivision === 'sixteenth') {
+          events.push({ frac: 0.25, kind: 'sub' });
+          events.push({ frac: 0.5, kind: 'sub' });
+        } else if (subdivision === 'eighth') {
+          events.push({ frac: 0.5, kind: 'soft' });
+        }
+        return events;
+      }
+
+      if (syncopation === 'swing') {
+        // Swing 搖擺：2:1 三連音搖擺（0% + 66.67% 延後反拍）
+        events.push({ frac: 0, kind: baseKind });
+        events.push({ frac: 2 / 3, kind: beatState === 'sync' ? 'sync' : 'normal' });
+        if (subdivision === 'triplet') {
+          events.push({ frac: 1 / 3, kind: 'soft' });
+        }
+        return events;
+      }
+
+      // straight（直拍）：若個別拍點被設為「切分 (sync)」，則該拍正拍柔和＋後半拍 50% 強調
+      if (beatState === 'sync') {
+        events.push({ frac: 0, kind: 'soft' });
+        events.push({ frac: 0.5, kind: 'sync' });
+      } else {
+        events.push({ frac: 0, kind: baseKind });
+      }
+
+      if (subdivision === 'eighth') {
+        if (beatState !== 'sync') events.push({ frac: 0.5, kind: 'sub' });
+      } else if (subdivision === 'triplet') {
+        events.push({ frac: 1 / 3, kind: 'sub' });
+        events.push({ frac: 2 / 3, kind: 'sub' });
+      } else if (subdivision === 'sixteenth') {
+        events.push({ frac: 0.25, kind: 'sub' });
+        if (beatState !== 'sync') events.push({ frac: 0.5, kind: 'sub' });
+        events.push({ frac: 0.75, kind: 'sub' });
+      }
+
+      return events;
+    }
+
+    function scheduleBeat(beatIdx, beatTime, metroState) {
+      const beatDuration = 60 / metroState.bpm;
+      const beatState = metroState.beatStates[beatIdx] || 'normal';
+      const events = buildBeatEvents(beatState, metroState.subdivision, metroState.syncopation);
+
+      events.forEach((ev) => {
+        playTone(beatTime + ev.frac * beatDuration, ev.kind);
+      });
+
+      // 精準排程視覺拍點閃爍（對齊音訊時鐘）
+      const delayMs = Math.max(0, (beatTime - audioCtx.currentTime) * 1000);
+      const timerId = setTimeout(() => {
+        visualTimers.delete(timerId);
+        if (isPlaying && typeof onVisualBeatCb === 'function') {
+          onVisualBeatCb(beatIdx);
+        }
+      }, delayMs);
+      visualTimers.add(timerId);
+    }
+
+    function scheduler() {
+      if (!isPlaying || !audioCtx) return;
+      const metroState = StateStore.getState().metronome;
+      const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
+      const beatDuration = 60 / metroState.bpm;
+
+      while (nextBeatTime < audioCtx.currentTime + SCHEDULE_AHEAD_SEC) {
+        const safeBeat = currentBeatIndex % totalBeats;
+        scheduleBeat(safeBeat, nextBeatTime, metroState);
+        nextBeatTime += beatDuration;
+        currentBeatIndex = (safeBeat + 1) % totalBeats;
+      }
+    }
+
+    function start() {
+      const ctx = ensureAudioContext();
+      if (!ctx) {
+        return { ok: false, reason: '此瀏覽器不支援 Web Audio 節拍器' };
+      }
+      if (isPlaying) return { ok: true };
+
+      isPlaying = true;
+      currentBeatIndex = 0;
+      nextBeatTime = ctx.currentTime + 0.04;
+      scheduler();
+      schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
+
+      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(true);
+      return { ok: true };
+    }
+
+    function stop() {
+      if (!isPlaying) return;
+      isPlaying = false;
+      if (schedulerTimer) {
+        clearInterval(schedulerTimer);
+        schedulerTimer = null;
+      }
+      visualTimers.forEach((id) => clearTimeout(id));
+      visualTimers.clear();
+      if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
+      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(false);
+    }
+
+    function toggle() {
+      if (isPlaying) {
+        stop();
+        return false;
+      }
+      start();
+      return isPlaying;
+    }
+
+    function tapTempo() {
+      ensureAudioContext();
+      const now = performance.now();
+      if (tapTimestamps.length > 0 && now - tapTimestamps[tapTimestamps.length - 1] > 2400) {
+        tapTimestamps = [];
+      }
+      tapTimestamps.push(now);
+      if (tapTimestamps.length > 6) {
+        tapTimestamps.shift();
+      }
+      if (tapTimestamps.length < 2) return null;
+
+      let totalInterval = 0;
+      for (let i = 1; i < tapTimestamps.length; i++) {
+        totalInterval += tapTimestamps[i] - tapTimestamps[i - 1];
+      }
+      const avgMs = totalInterval / (tapTimestamps.length - 1);
+      if (avgMs <= 0) return null;
+      return Math.max(40, Math.min(240, Math.round(60000 / avgMs)));
+    }
+
+    return {
+      start,
+      stop,
+      toggle,
+      tapTempo,
+      isPlaying: () => isPlaying,
+      onVisualBeat: (fn) => {
+        onVisualBeatCb = fn;
+      },
+      onPlayStateChange: (fn) => {
+        onPlayStateChangeCb = fn;
+      }
+    };
+  })();
+
+  /* ==========================================================================
    * 4. 輸入控制模組（inputModule）
    * ========================================================================== */
   const inputModule = (() => {
@@ -1038,6 +1344,12 @@
         case 'SET_ROOT':
           StateStore.update((s) => {
             s.chord.rootPc = ((Number(payload) || 0) % 12 + 12) % 12;
+            s.voicing.stepIndex = 0;
+          });
+          break;
+        case 'STEP_ROOT_SEMITONE':
+          StateStore.update((s) => {
+            s.chord.rootPc = ((s.chord.rootPc + (Number(payload) || 1)) % 12 + 12) % 12;
             s.voicing.stepIndex = 0;
           });
           break;
@@ -1172,6 +1484,51 @@
           StateStore.update((s) => {
             const ms = Number(payload);
             s.voicing.autoplayMs = [1500, 2500, 4000].includes(ms) ? ms : 2500;
+          });
+          break;
+        case 'SET_METRO_BPM':
+          StateStore.update((s) => {
+            const nextBpm = Math.max(40, Math.min(240, Math.round(Number(payload) || 100)));
+            s.metronome.bpm = nextBpm;
+          });
+          break;
+        case 'NUDGE_METRO_BPM':
+          StateStore.update((s) => {
+            const nextBpm = Math.max(40, Math.min(240, s.metronome.bpm + (Number(payload) || 0)));
+            s.metronome.bpm = nextBpm;
+          });
+          break;
+        case 'SET_METRO_TIMESIG':
+          StateStore.update((s) => {
+            if (TIME_SIGNATURE_BEATS[payload]) {
+              s.metronome.timeSignature = payload;
+              s.metronome.beatStates = createDefaultBeatStates(payload);
+            }
+          });
+          break;
+        case 'SET_METRO_SUBDIV':
+          StateStore.update((s) => {
+            if (['quarter', 'eighth', 'triplet', 'sixteenth'].includes(payload)) {
+              s.metronome.subdivision = payload;
+            }
+          });
+          break;
+        case 'SET_METRO_SYNC':
+          StateStore.update((s) => {
+            if (['straight', 'offbeat', 'dotted', 'swing'].includes(payload)) {
+              s.metronome.syncopation = payload;
+            }
+          });
+          break;
+        case 'CYCLE_METRO_BEAT':
+          StateStore.update((s) => {
+            const idx = Number(payload);
+            if (idx >= 0 && idx < s.metronome.beatStates.length) {
+              const cur = s.metronome.beatStates[idx];
+              const curPos = VALID_BEAT_STATES.indexOf(cur);
+              const nextState = VALID_BEAT_STATES[(curPos + 1) % VALID_BEAT_STATES.length];
+              s.metronome.beatStates[idx] = nextState;
+            }
           });
           break;
         case 'SET_ACTIVE_TAB':
@@ -2018,6 +2375,28 @@
   const elCircleStage = document.getElementById('circle-stage');
 
   const elRootSelector = document.getElementById('root-selector');
+  const elBtnRootPrev = document.getElementById('btn-root-prev');
+  const elBtnRootNext = document.getElementById('btn-root-next');
+  const elBtnRootTrigger = document.getElementById('btn-root-trigger');
+  const elRootTriggerLabel = document.getElementById('root-trigger-label');
+  const elRootPopover = document.getElementById('root-popover');
+  const elBtnRootPopoverClose = document.getElementById('btn-root-popover-close');
+
+  // 進階節拍器 DOM 參照
+  const elBtnMetroPlay = document.getElementById('btn-metro-play');
+  const elMetroPlayIcon = document.getElementById('metro-play-icon');
+  const elMetroPlayText = document.getElementById('metro-play-text');
+  const elMetroBpmValue = document.getElementById('metro-bpm-value');
+  const elBtnMetroTap = document.getElementById('btn-metro-tap');
+  const elMetroBeatPads = document.getElementById('metro-beat-pads');
+  const elBtnFocusMetro = document.getElementById('btn-focus-metro');
+  const elFocusMetroIcon = document.getElementById('focus-metro-icon');
+  const elFocusMetroText = document.getElementById('focus-metro-text');
+  const metroBpmButtons = Array.from(document.querySelectorAll('.metro-bpm-step'));
+  const metroSigButtons = Array.from(document.querySelectorAll('.metro-sig-btn'));
+  const metroSubdivButtons = Array.from(document.querySelectorAll('.metro-subdiv-btn'));
+  const metroSyncButtons = Array.from(document.querySelectorAll('.metro-sync-btn'));
+
   const elBtnPresetFull = document.getElementById('btn-preset-full');
   const elBtnMinDec = document.getElementById('btn-min-dec');
   const elBtnMinInc = document.getElementById('btn-min-inc');
@@ -2085,6 +2464,101 @@
   let toastTimer = null;
   let autoplayTimer = null;
   let lastAutoScrollKey = null;
+  let activeVisualBeat = -1;
+
+  const BEAT_STATE_LABELS = {
+    strong: '強拍',
+    normal: '正拍',
+    sync: '切分',
+    rest: '休止'
+  };
+
+  function setRootPopoverOpen(open) {
+    if (!elRootPopover || !elBtnRootTrigger) return;
+    elRootPopover.hidden = !open;
+    elBtnRootTrigger.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateMetronomePlayUi(playing) {
+    const bpm = StateStore.getState().metronome.bpm;
+    if (elBtnMetroPlay) {
+      elBtnMetroPlay.classList.toggle('is-playing', playing);
+      elBtnMetroPlay.setAttribute('aria-pressed', String(playing));
+    }
+    if (elMetroPlayIcon) elMetroPlayIcon.textContent = playing ? '⏹' : '▶';
+    if (elMetroPlayText) elMetroPlayText.textContent = playing ? '停止' : '開始';
+
+    if (elBtnFocusMetro) {
+      elBtnFocusMetro.classList.toggle('is-playing', playing);
+      elBtnFocusMetro.setAttribute('aria-pressed', String(playing));
+    }
+    if (elFocusMetroIcon) elFocusMetroIcon.textContent = playing ? '⏹' : '▶';
+    if (elFocusMetroText) elFocusMetroText.textContent = `${bpm} BPM`;
+  }
+
+  function highlightVisualBeatPad(beatIdx) {
+    activeVisualBeat = beatIdx;
+    if (!elMetroBeatPads) return;
+    elMetroBeatPads.querySelectorAll('.sync-pad').forEach((pad, idx) => {
+      pad.classList.toggle('is-beat-now', idx === beatIdx);
+    });
+  }
+
+  function renderMetronomeUi(metro) {
+    if (!elMetroBpmValue) return;
+    elMetroBpmValue.textContent = String(metro.bpm);
+    if (elFocusMetroText) elFocusMetroText.textContent = `${metro.bpm} BPM`;
+
+    metroSigButtons.forEach((btn) => {
+      const active = btn.dataset.timesig === metro.timeSignature;
+      btn.classList.toggle('is-metro-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    metroSubdivButtons.forEach((btn) => {
+      const active = btn.dataset.subdiv === metro.subdivision;
+      btn.classList.toggle('is-metro-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    metroSyncButtons.forEach((btn) => {
+      const active = btn.dataset.sync === metro.syncopation;
+      btn.classList.toggle('is-metro-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    // 渲染互動拍點墊（依拍號自動切換 2 / 3 / 4 / 6 顆）
+    const count = metro.beatStates.length;
+    elMetroBeatPads.className = `sync-pads beats-${count}`;
+    elMetroBeatPads.innerHTML = '';
+
+    metro.beatStates.forEach((beatState, idx) => {
+      const pad = document.createElement('button');
+      pad.type = 'button';
+      pad.className = `btn sync-pad is-${beatState}${idx === activeVisualBeat ? ' is-beat-now' : ''}`;
+      pad.dataset.beatIndex = String(idx);
+      pad.setAttribute(
+        'aria-label',
+        `第 ${idx + 1} 拍：${BEAT_STATE_LABELS[beatState] || '正拍'}（點擊切換）`
+      );
+
+      const numSpan = document.createElement('span');
+      numSpan.textContent = String(idx + 1);
+      pad.appendChild(numSpan);
+
+      const stateSmall = document.createElement('small');
+      stateSmall.textContent = BEAT_STATE_LABELS[beatState] || '正拍';
+      pad.appendChild(stateSmall);
+
+      pad.addEventListener('click', () => {
+        inputModule.dispatchAction('CYCLE_METRO_BEAT', idx);
+      });
+
+      elMetroBeatPads.appendChild(pad);
+    });
+
+    updateMetronomePlayUi(MetronomeEngine.isPlaying());
+  }
 
   function showToast(message) {
     if (!elToast) return;
@@ -2245,6 +2719,7 @@
       btn.addEventListener('click', () => {
         selectedCellKey = null;
         inputModule.dispatchAction('SET_ROOT', opt.pc);
+        setRootPopoverOpen(false);
       });
 
       fragment.appendChild(btn);
@@ -2321,12 +2796,18 @@
       });
     }
 
-    // 3. 基本和弦與顯示控制列
+    // 3. 基本和弦與顯示控制列（方案 B 根音按鈕同步目前主音）
+    if (elRootTriggerLabel) {
+      elRootTriggerLabel.textContent = `根音 ${triad.rootName}`;
+    }
+
     elRootSelector.querySelectorAll('.root-btn').forEach((btn) => {
       const active = Number(btn.dataset.rootPc) === state.chord.rootPc;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', String(active));
     });
+
+    renderMetronomeUi(state.metronome);
 
     typeButtons.forEach((btn) => {
       const active = btn.dataset.type === state.chord.triadType;
@@ -2737,12 +3218,89 @@
     });
 
     elBtnFocusMode?.addEventListener('click', () => {
+      setRootPopoverOpen(false);
       inputModule.dispatchAction('TOGGLE_FOCUS_MODE');
     });
 
+    // 方案 B 根音收合器與 12 半音彈出面板互動
+    elBtnRootPrev?.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('STEP_ROOT_SEMITONE', -1);
+    });
+
+    elBtnRootNext?.addEventListener('click', () => {
+      selectedCellKey = null;
+      inputModule.dispatchAction('STEP_ROOT_SEMITONE', 1);
+    });
+
+    elBtnRootTrigger?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setRootPopoverOpen(elRootPopover.hidden);
+    });
+
+    elBtnRootPopoverClose?.addEventListener('click', () => {
+      setRootPopoverOpen(false);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (
+        elRootPopover &&
+        !elRootPopover.hidden &&
+        !elRootPopover.contains(e.target) &&
+        !elBtnRootTrigger.contains(e.target)
+      ) {
+        setRootPopoverOpen(false);
+      }
+    });
+
+    // 方案 C 進階互動節拍器事件
+    const handleToggleMetronome = () => {
+      const playing = MetronomeEngine.toggle();
+      updateMetronomePlayUi(playing);
+    };
+
+    elBtnMetroPlay?.addEventListener('click', handleToggleMetronome);
+    elBtnFocusMetro?.addEventListener('click', handleToggleMetronome);
+
+    metroBpmButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('NUDGE_METRO_BPM', Number(btn.dataset.bpmDelta));
+      });
+    });
+
+    elBtnMetroTap?.addEventListener('click', () => {
+      const detected = MetronomeEngine.tapTempo();
+      if (detected !== null) {
+        inputModule.dispatchAction('SET_METRO_BPM', detected);
+        showToast(`TAP 測速：${detected} BPM`);
+      }
+    });
+
+    metroSigButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('SET_METRO_TIMESIG', btn.dataset.timesig);
+      });
+    });
+
+    metroSubdivButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('SET_METRO_SUBDIV', btn.dataset.subdiv);
+      });
+    });
+
+    metroSyncButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        inputModule.dispatchAction('SET_METRO_SYNC', btn.dataset.sync);
+      });
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && StateStore.getState().display.focusMode) {
-        inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+      if (e.key === 'Escape') {
+        if (elRootPopover && !elRootPopover.hidden) {
+          setRootPopoverOpen(false);
+        } else if (StateStore.getState().display.focusMode) {
+          inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+        }
       }
     });
 
@@ -2876,9 +3434,10 @@
     });
 
     elBtnReset.addEventListener('click', () => {
-      if (!confirm('確定要將和弦與所有篩選設定重設為預設值（C Major、全部弦、全部轉位、0–15 格）嗎？')) {
+      if (!confirm('確定要將和弦、篩選與節拍器設定重設為預設值嗎？')) {
         return;
       }
+      MetronomeEngine.stop();
       stopAutoplay(true);
       selectedCellKey = null;
       StateStore.reset();
@@ -2890,6 +3449,7 @@
     MusicTheory,
     CircleOfFifthsRenderer,
     FretboardRenderer,
+    MetronomeEngine,
     StateStore,
     StoragePersistence,
     inputModule,
@@ -2901,6 +3461,8 @@
     const initialState = StateStore.load();
     CloudSyncAdapter.loadConfig();
     CloudSyncAdapter.subscribeStatus(renderSyncUi);
+    MetronomeEngine.onVisualBeat(highlightVisualBeatPad);
+    MetronomeEngine.onPlayStateChange(updateMetronomePlayUi);
 
     StateStore.subscribe((nextState, changeMeta) => {
       renderApp(nextState);
