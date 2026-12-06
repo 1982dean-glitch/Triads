@@ -1148,13 +1148,19 @@
           StateStore.update((s) => {
             if (['up', 'down', 'up-down'].includes(payload)) {
               s.voicing.direction = payload;
+              s.voicing.traversalEnabled = true;
               s.voicing.stepIndex = 0;
             }
           });
           break;
         case 'SET_VOICING_VIEW_STYLE':
           StateStore.update((s) => {
-            s.voicing.viewStyle = payload === 'step' ? 'step' : 'all';
+            if (payload === 'off') {
+              s.voicing.traversalEnabled = false;
+            } else {
+              s.voicing.traversalEnabled = true;
+              s.voicing.viewStyle = payload === 'step' ? 'step' : 'all';
+            }
           });
           break;
         case 'SET_VOICING_STEP_INDEX':
@@ -1419,19 +1425,19 @@
           : [1, 2, 3, 4, 5, 6]
       );
 
-      // 幾何尺寸配置
+      // 幾何尺寸配置（修長比例，在 1024×768 iPad 橫向一頁內完整呈現指板與行進列）
       const labelColWidth = 54;
-      const openColWidth = 58;
+      const openColWidth = 56;
       const nutWidth = 8;
       const fretWidth = totalFrets === 22 ? 68 : 70;
       const rightPad = 24;
-      const topPad = isTraversalMode || hasFretRangeBox || shouldDrawShapeLines ? 42 : 24;
-      const bottomNumHeight = 34;
-      const stringGap = 44;
+      const topPad = isTraversalMode || hasFretRangeBox || shouldDrawShapeLines ? 38 : 20;
+      const bottomNumHeight = 30;
+      const stringGap = 38;
 
       const boardTop = topPad;
-      const boardHeight = stringGap * 5 + 36;
-      const firstStringY = boardTop + 18;
+      const boardHeight = stringGap * 5 + 32;
+      const firstStringY = boardTop + 16;
       const nutX = labelColWidth + openColWidth;
       const boardStartX = nutX + nutWidth;
       const boardWidth = totalFrets * fretWidth;
@@ -1908,7 +1914,7 @@
               createEl('circle', {
                 cx,
                 cy,
-                r: 21,
+                r: 19.5,
                 fill: 'none',
                 stroke: isSelected ? '#ffffff' : '#c4b5fd',
                 'stroke-width': isSelected ? 2.2 : 1.9,
@@ -1921,10 +1927,10 @@
             createEl('circle', {
               cx,
               cy,
-              r: 16.5,
+              r: 15.5,
               fill: isOpenString ? '#0f172a' : style.fill,
               stroke: isOpenString ? style.fill : style.stroke,
-              'stroke-width': isOpenString ? 3.5 : 2,
+              'stroke-width': isOpenString ? 3.2 : 2,
               class: 'note-circle'
             })
           );
@@ -2004,7 +2010,6 @@
   const elNetworkStatus = document.getElementById('network-status');
   const elNetworkStatusText = document.getElementById('network-status-text');
   const elBtnToggleCircle = document.getElementById('btn-toggle-circle');
-  const elBtnToggleTraversal = document.getElementById('btn-toggle-traversal');
   const elBtnCloseCircle = document.getElementById('btn-close-circle');
   const elBtnCircleCcw = document.getElementById('btn-circle-ccw');
   const elBtnCircleCw = document.getElementById('btn-circle-cw');
@@ -2163,6 +2168,17 @@
     const { sequence } = getPracticeContext(state);
     if (sequence.length === 0) return;
 
+    // 若原本在全指板模式直接點 ◀ / ▶，自動進入單步聚焦模式讓操作立即有感
+    if (!state.voicing.traversalEnabled) {
+      selectedCellKey = null;
+      StateStore.update((s) => {
+        s.voicing.traversalEnabled = true;
+        s.voicing.viewStyle = 'step';
+        s.voicing.stepIndex = delta < 0 ? sequence.length - 1 : 0;
+      });
+      return;
+    }
+
     const nextStep = (state.voicing.stepIndex + delta + sequence.length) % sequence.length;
     selectedCellKey = null;
     inputModule.dispatchAction('SET_VOICING_STEP_INDEX', nextStep);
@@ -2175,9 +2191,14 @@
     }
 
     const state = StateStore.getState();
-    if (!state.voicing.traversalEnabled) return;
+    const { sequence } = getPracticeContext(state);
+    if (sequence.length <= 1) {
+      showToast('目前條件下把位不足，無法啟動自動步進');
+      return;
+    }
 
-    if (state.voicing.viewStyle !== 'step') {
+    // 啟動自動步進時自動切入單步聚焦模式
+    if (!state.voicing.traversalEnabled || state.voicing.viewStyle !== 'step') {
       inputModule.dispatchAction('SET_VOICING_VIEW_STYLE', 'step');
     }
 
@@ -2289,10 +2310,9 @@
     elBtnToggleCircle.setAttribute('aria-pressed', String(showCircle));
     elCirclePanel.hidden = !showCircle;
     elPracticeLayout.classList.toggle('has-circle', showCircle);
-
-    elBtnToggleTraversal.classList.toggle('is-active', isTraversalMode);
-    elBtnToggleTraversal.setAttribute('aria-pressed', String(isTraversalMode));
-    elCloseVoicingBar.hidden = !isTraversalMode;
+    if (elCloseVoicingBar) {
+      elCloseVoicingBar.hidden = false;
+    }
 
     if (showCircle) {
       CircleOfFifthsRenderer.render(elCircleStage, triad, (pc) => {
@@ -2359,24 +2379,27 @@
       btn.classList.toggle('is-active', isMatch);
     });
 
-    // 5. Up & Down 步進條狀態
+    // 5. 下方「行進 Up & Down」常駐控制條狀態
     directionButtons.forEach((btn) => {
       const active = btn.dataset.direction === state.voicing.direction;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', String(active));
     });
 
+    const effectiveViewStyle = isTraversalMode ? state.voicing.viewStyle : 'off';
     viewStyleButtons.forEach((btn) => {
-      const active = btn.dataset.viewstyle === state.voicing.viewStyle;
+      const active = btn.dataset.viewstyle === effectiveViewStyle;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', String(active));
     });
 
-    if (isTraversalMode && activeVoicing && currentStepEntry) {
+    if (activeVoicing && currentStepEntry) {
       const phaseIcon = currentStepEntry.phase === 'up' ? '▲ Up' : '▼ Down';
       const fretsText = activeVoicing.notes.map((n) => n.fret).join('-');
       const setTag = state.filters.stringSet === 'all' ? ` [${activeVoicing.stringSetId}弦]` : '';
-      elVoicingStepLabel.textContent = `${safeStep + 1}/${sequence.length} · ${phaseIcon} · ${activeVoicing.inversion.nameZh}${setTag} (${fretsText})`;
+      elVoicingStepLabel.textContent = isTraversalMode
+        ? `${safeStep + 1}/${sequence.length} · ${phaseIcon} · ${activeVoicing.inversion.nameZh}${setTag} (${fretsText})`
+        : `共 ${inRangeVoicings.length} 把位 · 按 ▶ 開始步進`;
       elBtnVoicingPrev.disabled = sequence.length <= 1;
       elBtnVoicingNext.disabled = sequence.length <= 1;
       elBtnVoicingAutoplay.disabled = sequence.length <= 1;
@@ -2721,12 +2744,6 @@
       if (e.key === 'Escape' && StateStore.getState().display.focusMode) {
         inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
       }
-    });
-
-    elBtnToggleTraversal.addEventListener('click', () => {
-      const nextVal = !StateStore.getState().voicing.traversalEnabled;
-      if (!nextVal) stopAutoplay(true);
-      inputModule.dispatchAction('TOGGLE_TRAVERSAL', nextVal);
     });
 
     elBtnCloseCircle.addEventListener('click', () => {

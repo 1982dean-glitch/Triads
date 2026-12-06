@@ -7,10 +7,10 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="color-scheme" content="dark">
 
-  <!-- iPad / iOS 全螢幕獨立模式設定 -->
+  <!-- iPad / iOS 全螢幕獨立模式設定（使用 black 避免無瀏海 iPad 狀態列遮擋網頁頂部） -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Triad Trainer">
 
   <title>吉他三和弦練習器｜Guitar Triad Trainer</title>
@@ -71,18 +71,6 @@
         >
           <span class="circle-icon" aria-hidden="true">◎</span>
           <span class="btn-label-text">五度圈</span>
-        </button>
-
-        <button
-          type="button"
-          id="btn-toggle-traversal"
-          class="btn btn-header-toggle"
-          aria-pressed="false"
-          aria-controls="close-voicing-bar"
-          title="開啟或關閉 Close Voicings Up & Down 步進練習列"
-        >
-          <span aria-hidden="true">⇅</span>
-          <span class="btn-label-text">Up &amp; Down</span>
         </button>
 
         <button
@@ -286,20 +274,14 @@
 
                 <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
               </div>
-
-              <div class="chord-summary-sub">
-                <div id="note-inspector" class="note-inspector" aria-live="polite">
-                  點擊指板音點查看弦格資訊
-                </div>
-              </div>
             </div>
 
             <div id="fretboard-scroll" class="fretboard-scroll">
               <div id="fretboard-stage" class="fretboard-stage"></div>
             </div>
 
-            <!-- Close Voicings Up & Down 行進控制列（置於指板下方，單手操作不遮指板） -->
-            <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
+            <!-- Close Voicings Up & Down 行進控制列（常駐顯示於指板正下方） -->
+            <div id="close-voicing-bar" class="control-row control-row-voicing">
               <div class="tool-group">
                 <span class="control-label" id="direction-label">行進</span>
                 <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="direction-label">
@@ -311,7 +293,8 @@
 
               <div class="tool-group">
                 <span class="control-label" id="viewstyle-label">檢視</span>
-                <div class="segmented-group" role="radiogroup" aria-labelledby="viewstyle-label">
+                <div class="segmented-group segmented-group-3" role="radiogroup" aria-labelledby="viewstyle-label">
+                  <button type="button" class="seg-btn" data-viewstyle="off" role="radio" aria-checked="false">全指板</button>
                   <button type="button" class="seg-btn" data-viewstyle="all" role="radio" aria-checked="false">全部把位</button>
                   <button type="button" class="seg-btn" data-viewstyle="step" role="radio" aria-checked="false">單步聚焦</button>
                 </div>
@@ -329,6 +312,7 @@
 
             <div class="fretboard-footer">
               <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
+              <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
               <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
             </div>
           </section>
