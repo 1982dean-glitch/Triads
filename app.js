@@ -1732,7 +1732,107 @@
       containerEl.appendChild(svg);
     }
 
-    return { render };
+    // 清爽模式專用：單環精簡五度圈（僅 12 主音，移除內圈小三度，扇形更寬厚好點）
+    function renderCompactMajorOnly(containerEl, triad, onSelectRoot) {
+      const size = 180;
+      const cx = size / 2;
+      const cy = size / 2;
+      const outerR = 86;
+      const innerR = 40;
+
+      const svg = createEl('svg', {
+        viewBox: `0 0 ${size} ${size}`,
+        class: 'mini-cof-svg',
+        role: 'group',
+        'aria-label': '精簡主音五度圈轉盤'
+      });
+
+      const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
+
+      MusicTheory.CIRCLE_OF_FIFTHS.forEach((entry, idx) => {
+        const centerDeg = -90 + idx * 30;
+        const startDeg = centerDeg - 15;
+        const endDeg = centerDeg + 15;
+
+        const isActive = entry.pc === triad.rootPc;
+        const isNeighbor =
+          activeIdx !== -1 &&
+          (idx === (activeIdx + 1) % 12 || idx === (activeIdx + 11) % 12);
+
+        const shortMajor = entry.pc === 6 ? 'F♯' : entry.majorLabel;
+
+        const wedgeGroup = createEl('g', {
+          class: 'mini-cof-wedge',
+          role: 'button',
+          tabindex: '0',
+          'aria-label': `選擇主音 ${entry.majorLabel}`,
+          'aria-pressed': String(isActive)
+        });
+
+        wedgeGroup.appendChild(
+          createEl('path', {
+            d: describeRingWedge(cx, cy, innerR, outerR, startDeg, endDeg),
+            fill: isActive ? '#ef4444' : isNeighbor ? '#1e324a' : '#1b263b',
+            stroke: isActive ? '#fecaca' : isNeighbor ? '#38bdf8' : '#0f172a',
+            'stroke-width': isActive ? 2 : 1.4
+          })
+        );
+
+        const labelPos = polarToCartesian(cx, cy, (innerR + outerR) / 2, centerDeg);
+        const textEl = createEl('text', {
+          x: labelPos.x.toFixed(2),
+          y: (labelPos.y + 4.5).toFixed(2),
+          'text-anchor': 'middle',
+          fill: isActive ? '#ffffff' : isNeighbor ? '#e0f2fe' : '#e2e8f0',
+          'font-size': shortMajor.length > 1 ? 12.5 : 14,
+          'font-weight': 800,
+          'pointer-events': 'none'
+        });
+        textEl.textContent = shortMajor;
+        wedgeGroup.appendChild(textEl);
+
+        const handleSelect = () => {
+          if (typeof onSelectRoot === 'function') onSelectRoot(entry.pc);
+        };
+
+        wedgeGroup.addEventListener('click', handleSelect);
+        wedgeGroup.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleSelect();
+          }
+        });
+
+        svg.appendChild(wedgeGroup);
+      });
+
+      svg.appendChild(
+        createEl('circle', {
+          cx,
+          cy,
+          r: innerR - 2,
+          fill: '#0f172a',
+          stroke: '#334155',
+          'stroke-width': 1.5
+        })
+      );
+
+      const centerChord = createEl('text', {
+        x: cx,
+        y: cy + 5,
+        'text-anchor': 'middle',
+        fill: '#f8fafc',
+        'font-size': triad.shortSymbol.length > 4 ? 13.5 : 15.5,
+        'font-weight': 800
+      });
+      centerChord.textContent = triad.shortSymbol;
+      svg.appendChild(centerChord);
+
+      containerEl.innerHTML = '';
+      containerEl.appendChild(svg);
+    }
+
+    return { render, renderCompactMajorOnly };
   })();
 
   /* ==========================================================================
@@ -2390,16 +2490,20 @@
   const elRootPopover = document.getElementById('root-popover');
   const elBtnRootPopoverClose = document.getElementById('btn-root-popover-close');
 
-  // 進階節拍器 DOM 參照
+  // 進階節拍器與清爽模式三欄插槽 DOM 參照
+  const elTopDeckHybrid = document.getElementById('top-deck-hybrid');
+  const elMetronomePanel = document.getElementById('metronome-panel');
+  const elFocusMetroSlot = document.getElementById('focus-metro-slot');
+  const elFocusCofSlot = document.getElementById('focus-cof-slot');
+  const elFocusInspectorSlot = document.getElementById('focus-inspector-slot');
+  const elFooterInspectorSlot = document.getElementById('footer-inspector-slot');
   const elBtnMetroPlay = document.getElementById('btn-metro-play');
   const elMetroPlayIcon = document.getElementById('metro-play-icon');
   const elMetroPlayText = document.getElementById('metro-play-text');
   const elMetroBpmValue = document.getElementById('metro-bpm-value');
   const elBtnMetroTap = document.getElementById('btn-metro-tap');
   const elMetroBeatPads = document.getElementById('metro-beat-pads');
-  const elBtnFocusMetro = document.getElementById('btn-focus-metro');
-  const elFocusMetroIcon = document.getElementById('focus-metro-icon');
-  const elFocusMetroText = document.getElementById('focus-metro-text');
+  const elBtnFocusRestore = document.getElementById('btn-focus-restore');
   const metroBpmButtons = Array.from(document.querySelectorAll('.metro-bpm-step'));
   const metroSigButtons = Array.from(document.querySelectorAll('.metro-sig-btn'));
   const metroSubdivButtons = Array.from(document.querySelectorAll('.metro-subdiv-btn'));
@@ -2423,6 +2527,7 @@
   const elVoicingStepLabel = document.getElementById('voicing-step-label');
 
   const elChordTitle = document.getElementById('chord-title');
+  const elChordTypeZh = document.getElementById('chord-type-zh');
   const elChordFormula = document.getElementById('chord-formula');
   const elBtnFocusMode = document.getElementById('btn-focus-mode');
   const elBtnFocusModeText = document.getElementById('btn-focus-mode-text');
@@ -2491,20 +2596,12 @@
   }
 
   function updateMetronomePlayUi(playing) {
-    const bpm = StateStore.getState().metronome.bpm;
     if (elBtnMetroPlay) {
       elBtnMetroPlay.classList.toggle('is-playing', playing);
       elBtnMetroPlay.setAttribute('aria-pressed', String(playing));
     }
     if (elMetroPlayIcon) elMetroPlayIcon.textContent = playing ? '⏹' : '▶';
     if (elMetroPlayText) elMetroPlayText.textContent = playing ? '停止' : '開始';
-
-    if (elBtnFocusMetro) {
-      elBtnFocusMetro.classList.toggle('is-playing', playing);
-      elBtnFocusMetro.setAttribute('aria-pressed', String(playing));
-    }
-    if (elFocusMetroIcon) elFocusMetroIcon.textContent = playing ? '⏹' : '▶';
-    if (elFocusMetroText) elFocusMetroText.textContent = `${bpm} BPM`;
   }
 
   function highlightVisualBeatPad(beatIdx) {
@@ -2518,7 +2615,6 @@
   function renderMetronomeUi(metro) {
     if (!elMetroBpmValue) return;
     elMetroBpmValue.textContent = String(metro.bpm);
-    if (elFocusMetroText) elFocusMetroText.textContent = `${metro.bpm} BPM`;
 
     metroSigButtons.forEach((btn) => {
       const active = btn.dataset.timesig === metro.timeSignature;
@@ -2777,18 +2873,35 @@
       view.hidden = !active;
     });
 
-    // 2. 頂部快捷切換按鈕（五度圈 + Up & Down）與清爽放大模式
+    // 2. 頂部快捷切換按鈕（五度圈）與清爽放大三欄工作台移駐
     const isFocusActive =
       Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
     document.body.classList.toggle('is-focus-mode', isFocusActive);
+
+    // 無縫搬移同一個節拍器面板與音點資訊膠囊（不中斷節拍器發聲）
+    if (elMetronomePanel && elFocusMetroSlot && elTopDeckHybrid) {
+      const targetMetroParent = isFocusActive ? elFocusMetroSlot : elTopDeckHybrid;
+      if (elMetronomePanel.parentElement !== targetMetroParent) {
+        targetMetroParent.appendChild(elMetronomePanel);
+      }
+    }
+    if (elNoteInspector && elFocusInspectorSlot && elFooterInspectorSlot) {
+      const targetInspectorParent = isFocusActive ? elFocusInspectorSlot : elFooterInspectorSlot;
+      if (elNoteInspector.parentElement !== targetInspectorParent) {
+        targetInspectorParent.appendChild(elNoteInspector);
+      }
+    }
+
     if (elBtnFocusMode) {
       elBtnFocusMode.classList.toggle('is-active', isFocusActive);
       elBtnFocusMode.setAttribute('aria-pressed', String(isFocusActive));
-      const iconSpan = elBtnFocusMode.querySelector('span[aria-hidden="true"]');
-      if (iconSpan) iconSpan.textContent = isFocusActive ? '⤡' : '⛶';
-      if (elBtnFocusModeText) {
-        elBtnFocusModeText.textContent = isFocusActive ? '還原完整介面' : '清爽放大';
-      }
+    }
+
+    if (isFocusActive && elFocusCofSlot) {
+      CircleOfFifthsRenderer.renderCompactMajorOnly(elFocusCofSlot, triad, (pc) => {
+        selectedCellKey = null;
+        inputModule.dispatchAction('SET_ROOT', pc);
+      });
     }
 
     const showCircle = Boolean(state.display.showCircleOfFifths);
@@ -2917,8 +3030,19 @@
     elSelectAccidental.value = state.display.accidentalPref;
     elSelectAutoplayMs.value = String(state.voicing.autoplayMs);
 
-    // 6. 和弦標題與三色組成音圖例
-    elChordTitle.textContent = `${triad.displayName}（${triad.type.nameZh}）`;
+    // 6. 和弦標題與三色組成音圖例（清爽模式下重排為精簡 3 層＋把位膠囊，與五度圈／節拍器齊平）
+    if (isFocusActive) {
+      elChordTitle.textContent = triad.displayName;
+      if (elChordTypeZh) {
+        elChordTypeZh.textContent = triad.type.nameZh;
+        elChordTypeZh.hidden = false;
+      }
+    } else {
+      elChordTitle.textContent = `${triad.displayName}（${triad.type.nameZh}）`;
+      if (elChordTypeZh) {
+        elChordTypeZh.hidden = true;
+      }
+    }
     elChordFormula.textContent = triad.type.formula;
 
     elChordTonesLegend.innerHTML = '';
@@ -2932,7 +3056,9 @@
       pill.appendChild(swatch);
 
       const text = document.createElement('span');
-      text.textContent = `${tone.roleName} ${tone.noteName} (${tone.degree})`;
+      text.textContent = isFocusActive
+        ? `${tone.degree} · ${tone.noteName}`
+        : `${tone.roleName} ${tone.noteName} (${tone.degree})`;
       pill.appendChild(text);
 
       elChordTonesLegend.appendChild(pill);
@@ -2940,12 +3066,22 @@
 
     if (!selectedCellKey) {
       if (isTraversalMode && activeVoicing) {
+        const shortInvName =
+          activeVoicing.inversion.id === 'root'
+            ? '原位'
+            : activeVoicing.inversion.id === 'first'
+              ? '一轉'
+              : '二轉';
         const voicingDesc = activeVoicing.notes
-          .map((n) => `${n.stringNumber}弦${n.fret}格(${n.tone.noteName})`)
+          .map((n) => `${n.stringNumber}弦${n.fret}(${n.tone.noteName})`)
           .join(' · ');
-        elNoteInspector.textContent = `${activeVoicing.inversion.nameZh}：${voicingDesc}`;
+        elNoteInspector.textContent = isFocusActive
+          ? `${shortInvName}：${voicingDesc}`
+          : `${activeVoicing.inversion.nameZh}：${activeVoicing.notes
+              .map((n) => `${n.stringNumber}弦${n.fret}格(${n.tone.noteName})`)
+              .join(' · ')}`;
       } else if (state.filters.stringSet !== 'all' || state.filters.inversion !== 'all') {
-        elNoteInspector.textContent = `符合條件之 Close Voicings：共 ${inRangeVoicings.length} 組指型`;
+        elNoteInspector.textContent = `符合條件：共 ${inRangeVoicings.length} 組 Close Voicing`;
       } else {
         elNoteInspector.textContent = '點擊指板音點查看弦格資訊';
       }
@@ -3254,7 +3390,11 @@
 
     elBtnFocusMode?.addEventListener('click', () => {
       setRootPopoverOpen(false);
-      inputModule.dispatchAction('TOGGLE_FOCUS_MODE');
+      inputModule.dispatchAction('TOGGLE_FOCUS_MODE', true);
+    });
+
+    elBtnFocusRestore?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
     });
 
     // 方案 B 根音收合器與 12 半音彈出面板互動
@@ -3295,7 +3435,6 @@
     };
 
     elBtnMetroPlay?.addEventListener('click', handleToggleMetronome);
-    elBtnFocusMetro?.addEventListener('click', handleToggleMetronome);
 
     metroBpmButtons.forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -93,7 +93,7 @@
       <!-- 主分頁：指板練習 -->
       <section id="view-fretboard" class="tab-view is-active" aria-labelledby="tab-btn-fretboard">
         <!-- 緊湊左右雙區控制帶：左（方案 B 根音收合＋全部篩選常駐）｜右（方案 C 進階互動節拍器） -->
-        <section class="top-deck-hybrid" aria-label="和弦過濾與節拍器控制面板">
+        <section id="top-deck-hybrid" class="top-deck-hybrid" aria-label="和弦過濾與節拍器控制面板">
           <!-- 左側：和弦與指板過濾（3 列全常駐） -->
           <div class="deck-panel control-panel-left">
             <!-- 第 1 列：方案 B 根音收合快選＋三和弦＋標示＋總格數 -->
@@ -210,8 +210,8 @@
             </div>
           </div>
 
-          <!-- 右側：方案 C 進階互動切分節拍器（3 列等高對齊） -->
-          <div class="deck-panel deck-panel-metronome" aria-label="進階互動節拍器">
+          <!-- 右側：方案 C 進階互動切分節拍器（清爽模式下自動無縫移駐至右上角） -->
+          <div id="metronome-panel" class="deck-panel deck-panel-metronome" aria-label="進階互動節拍器">
             <!-- 第 1 列：播放＋BPM 快調＋TAP 測速＋拍號 -->
             <div class="deck-row deck-row-between">
               <button
@@ -311,36 +311,37 @@
           <section class="fretboard-card" aria-label="6 弦吉他指板視覺化">
             <div class="chord-summary-bar">
               <div class="chord-summary-top">
-                <div class="chord-identity">
-                  <h2 id="chord-title" class="chord-title">C Major</h2>
-                  <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+                <div class="chord-meta-left">
+                  <div class="chord-identity">
+                    <h2 id="chord-title" class="chord-title">C Major</h2>
+                    <div class="chord-sub-row">
+                      <span id="chord-type-zh" class="chord-type-zh-pill" hidden>大三和弦</span>
+                      <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+                    </div>
+                  </div>
+
+                  <div class="focus-actions-group">
+                    <button
+                      type="button"
+                      id="btn-focus-mode"
+                      class="btn btn-focus-toggle"
+                      aria-pressed="false"
+                      title="切換指板清爽最大化畫面（Esc 可還原）"
+                    >
+                      <span aria-hidden="true">⛶</span>
+                      <span id="btn-focus-mode-text">清爽放大</span>
+                    </button>
+                  </div>
+
+                  <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
+                  <div id="focus-inspector-slot" class="focus-inspector-slot"></div>
                 </div>
 
-                <div class="focus-actions-group">
-                  <button
-                    type="button"
-                    id="btn-focus-metro"
-                    class="btn btn-focus-metro"
-                    aria-pressed="false"
-                    title="於清爽模式下快速開關節拍器"
-                  >
-                    <span id="focus-metro-icon" aria-hidden="true">▶</span>
-                    <span id="focus-metro-text">100 BPM</span>
-                  </button>
+                <!-- 清爽模式中欄：單環主音五度圈（僅 12 主音，無內圈小三度） -->
+                <div id="focus-cof-slot" class="focus-cof-slot" aria-label="快速五度圈主音選擇"></div>
 
-                  <button
-                    type="button"
-                    id="btn-focus-mode"
-                    class="btn btn-focus-toggle"
-                    aria-pressed="false"
-                    title="切換指板清爽最大化畫面（Esc 可還原）"
-                  >
-                    <span aria-hidden="true">⛶</span>
-                    <span id="btn-focus-mode-text">清爽放大</span>
-                  </button>
-                </div>
-
-                <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
+                <!-- 清爽模式右欄：無縫承接進階互動節拍器面板 -->
+                <div id="focus-metro-slot" class="focus-metro-slot"></div>
               </div>
             </div>
 
@@ -393,8 +394,22 @@
                 </button>
                 <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
               </div>
-              <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
-              <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
+
+              <div class="footer-right-group">
+                <span id="footer-inspector-slot" class="footer-inspector-slot">
+                  <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
+                </span>
+                <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
+                <button
+                  type="button"
+                  id="btn-focus-restore"
+                  class="btn btn-focus-restore"
+                  title="還原完整控制介面（Esc）"
+                >
+                  <span aria-hidden="true">⤡</span>
+                  <span>還原完整介面</span>
+                </button>
+              </div>
             </div>
           </section>
         </div>
