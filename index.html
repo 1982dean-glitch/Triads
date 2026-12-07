@@ -210,10 +210,10 @@
             </div>
           </div>
 
-          <!-- 右側：方案 C 進階互動切分節拍器（清爽模式下自動無縫移駐至右上角） -->
+          <!-- 右側：方案 C 進階互動切分節拍器（清爽模式下自動無縫移駐並精簡為 2 列） -->
           <div id="metronome-panel" class="deck-panel deck-panel-metronome" aria-label="進階互動節拍器">
-            <!-- 第 1 列：播放＋BPM 快調＋TAP 測速＋拍號 -->
-            <div class="deck-row deck-row-between">
+            <!-- 第 1 列：播放＋BPM 快調＋TAP 測速＋拍號（清爽模式下拍號隱藏、音符細分移駐至此） -->
+            <div id="metro-row-1" class="deck-row deck-row-between">
               <button
                 type="button"
                 id="btn-metro-play"
@@ -237,7 +237,7 @@
 
               <button type="button" id="btn-metro-tap" class="btn metro-tap-btn" title="連續點擊自動測速">TAP</button>
 
-              <div class="chip-group" role="radiogroup" aria-label="拍號選擇">
+              <div id="metro-sig-group" class="chip-group" role="radiogroup" aria-label="拍號選擇">
                 <button type="button" class="chip-btn metro-sig-btn" data-timesig="2/4" role="radio" aria-checked="false">2/4</button>
                 <button type="button" class="chip-btn metro-sig-btn" data-timesig="3/4" role="radio" aria-checked="false">3/4</button>
                 <button type="button" class="chip-btn metro-sig-btn" data-timesig="4/4" role="radio" aria-checked="false">4/4</button>
@@ -251,11 +251,11 @@
               <div id="metro-beat-pads" class="sync-pads" role="group" aria-label="互動拍點重音與切分設定"></div>
             </div>
 
-            <!-- 第 3 列：音符細分＋切分律動預設 -->
-            <div class="deck-row deck-row-between">
-              <div class="deck-row">
+            <!-- 第 3 列：音符細分＋切分律動預設（清爽模式下整列隱藏，音符細分自動移至第 1 列右上角） -->
+            <div id="metro-row-3" class="deck-row deck-row-between">
+              <div id="metro-subdiv-wrap" class="deck-row">
                 <span class="mini-label" id="metro-subdiv-label">音符</span>
-                <div class="chip-group" role="radiogroup" aria-labelledby="metro-subdiv-label">
+                <div id="metro-subdiv-group" class="chip-group" role="radiogroup" aria-labelledby="metro-subdiv-label">
                   <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="quarter" role="radio" aria-checked="false" title="四分音符">♩</button>
                   <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="eighth" role="radio" aria-checked="false" title="八分音符">♪</button>
                   <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="triplet" role="radio" aria-checked="false" title="三連音">³</button>

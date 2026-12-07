@@ -2493,6 +2493,9 @@
   // 進階節拍器與清爽模式三欄插槽 DOM 參照
   const elTopDeckHybrid = document.getElementById('top-deck-hybrid');
   const elMetronomePanel = document.getElementById('metronome-panel');
+  const elMetroRow1 = document.getElementById('metro-row-1');
+  const elMetroSubdivWrap = document.getElementById('metro-subdiv-wrap');
+  const elMetroSubdivGroup = document.getElementById('metro-subdiv-group');
   const elFocusMetroSlot = document.getElementById('focus-metro-slot');
   const elFocusCofSlot = document.getElementById('focus-cof-slot');
   const elFocusInspectorSlot = document.getElementById('focus-inspector-slot');
@@ -2878,11 +2881,17 @@
       Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
     document.body.classList.toggle('is-focus-mode', isFocusActive);
 
-    // 無縫搬移同一個節拍器面板與音點資訊膠囊（不中斷節拍器發聲）
+    // 無縫搬移同一個節拍器面板、音符細分群組與音點資訊膠囊（不中斷節拍器發聲）
     if (elMetronomePanel && elFocusMetroSlot && elTopDeckHybrid) {
       const targetMetroParent = isFocusActive ? elFocusMetroSlot : elTopDeckHybrid;
       if (elMetronomePanel.parentElement !== targetMetroParent) {
         targetMetroParent.appendChild(elMetronomePanel);
+      }
+    }
+    if (elMetroSubdivGroup && elMetroRow1 && elMetroSubdivWrap) {
+      const targetSubdivParent = isFocusActive ? elMetroRow1 : elMetroSubdivWrap;
+      if (elMetroSubdivGroup.parentElement !== targetSubdivParent) {
+        targetSubdivParent.appendChild(elMetroSubdivGroup);
       }
     }
     if (elNoteInspector && elFocusInspectorSlot && elFooterInspectorSlot) {

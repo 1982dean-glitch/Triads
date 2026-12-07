@@ -1355,6 +1355,17 @@ body.is-focus-mode .focus-metro-slot {
   width: 100%;
 }
 
+/* 清爽模式下節拍器精簡為 2 列：隱藏拍號與切分列，保留右上角音符細分與互動拍點墊 */
+body.is-focus-mode #metro-sig-group,
+body.is-focus-mode #metro-row-3 {
+  display: none !important;
+}
+
+body.is-focus-mode .deck-panel-metronome {
+  gap: 8px;
+  padding: 8px 10px;
+}
+
 body.is-focus-mode .fretboard-footer-bar {
   flex-wrap: nowrap;
   align-items: center;
