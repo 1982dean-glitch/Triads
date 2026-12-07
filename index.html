@@ -294,8 +294,8 @@
           <aside id="circle-panel" class="circle-card" aria-label="五度圈主音選擇器" hidden>
             <div class="circle-card-header">
               <div>
-                <h2 class="circle-card-title">五度圈選音</h2>
-                <span class="circle-card-sub">點擊外圈切換主音 · 內圈為關係小調</span>
+                <h2 class="circle-card-title">五度圈轉盤</h2>
+                <span class="circle-card-sub">主音永遠置頂 · 內圈為關係小調</span>
               </div>
               <button
                 type="button"
@@ -315,6 +315,40 @@
               </button>
               <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step">
                 ↻ 五度進行 (+5)
+              </button>
+            </div>
+
+            <!-- 五度圈自動換調設定（設定循環次數後自動進行四度或五度換調） -->
+            <div class="circle-auto-box" aria-label="五度圈自動換調設定">
+              <div class="circle-auto-row">
+                <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="自動換調方向">
+                  <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fourth" role="radio" aria-checked="true">↺ 四度</button>
+                  <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fifth" role="radio" aria-checked="false">↻ 五度</button>
+                </div>
+                <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="循環計算方式">
+                  <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="bars" role="radio" aria-checked="true">小節</button>
+                  <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="voicing" role="radio" aria-checked="false">行進</button>
+                </div>
+              </div>
+
+              <div class="circle-auto-row circle-auto-count-row">
+                <span class="circle-auto-label">每</span>
+                <div class="circle-count-stepper" aria-label="循環次數微調">
+                  <button type="button" id="btn-circle-cycles-dec" class="btn btn-nudge btn-circle-nudge" aria-label="減少循環次數">−</button>
+                  <span id="circle-cycles-value" class="circle-cycles-value">4</span>
+                  <button type="button" id="btn-circle-cycles-inc" class="btn btn-nudge btn-circle-nudge" aria-label="增加循環次數">+</button>
+                </div>
+                <span id="circle-auto-unit" class="circle-auto-label">小節換調</span>
+                <span id="circle-auto-next-pill" class="circle-next-pill">下調 F</span>
+              </div>
+
+              <button
+                type="button"
+                id="btn-circle-auto-toggle"
+                class="btn btn-secondary btn-circle-auto-toggle"
+                aria-pressed="false"
+              >
+                ▶ 啟動自動換調
               </button>
             </div>
           </aside>

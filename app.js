@@ -465,10 +465,25 @@
     return { drawerOpen, items };
   }
 
+  function sanitizeCircleState(rawCircle) {
+    const direction = rawCircle?.direction === 'fifth' ? 'fifth' : 'fourth';
+    const triggerMode = rawCircle?.triggerMode === 'voicing' ? 'voicing' : 'bars';
+    const cyclesNum = Number(rawCircle?.cyclesPerChange);
+    const cyclesPerChange = Number.isFinite(cyclesNum)
+      ? Math.max(1, Math.min(32, Math.round(cyclesNum)))
+      : 4;
+    return {
+      autoEnabled: Boolean(rawCircle?.autoEnabled),
+      direction,
+      triggerMode,
+      cyclesPerChange
+    };
+  }
+
   function createDefaultAppState() {
     return {
       app: 'Guitar Triad Trainer',
-      schemaVersion: 4,
+      schemaVersion: 5,
       updatedAt: new Date().toISOString(),
       chord: {
         rootPc: 0,
@@ -503,6 +518,12 @@
         subdivision: 'quarter', // 'quarter' | 'eighth' | 'triplet' | 'sixteenth'
         syncopation: 'straight', // 'straight' | 'offbeat' | 'dotted' | 'swing'
         beatStates: ['strong', 'normal', 'normal', 'normal']
+      },
+      circle: {
+        autoEnabled: false,
+        direction: 'fourth', // 'fourth' (四度進行 -1) | 'fifth' (五度進行 +1)
+        triggerMode: 'bars', // 'bars' (節拍器小節) | 'voicing' (行進循環)
+        cyclesPerChange: 4
       },
       timers: {
         drawerOpen: false,
@@ -643,6 +664,7 @@
         autoplayMs: [1500, 2500, 4000].includes(autoplayMs) ? autoplayMs : 2500
       },
       metronome: sanitizeMetronomeState(raw.metronome),
+      circle: sanitizeCircleState(raw.circle),
       timers: sanitizeTimersState(raw.timers),
       ui: {
         activeTab: ['view-fretboard', 'view-timers', 'view-settings'].includes(activeTab)
@@ -669,6 +691,8 @@
         const rawText = localStorage.getItem(STORAGE_KEY);
         if (rawText) {
           state = sanitizeAppState(JSON.parse(rawText));
+          // 冷啟動一律預設不自動換調，待使用者手動啟動，保留方向與循環次數設定
+          state.circle.autoEnabled = false;
         } else {
           state = createDefaultAppState();
           persist();
@@ -2228,6 +2252,31 @@
             }
           });
           break;
+        case 'SET_CIRCLE_DIRECTION':
+          StateStore.update((s) => {
+            s.circle.direction = payload === 'fifth' ? 'fifth' : 'fourth';
+          });
+          break;
+        case 'SET_CIRCLE_TRIGGER_MODE':
+          StateStore.update((s) => {
+            s.circle.triggerMode = payload === 'voicing' ? 'voicing' : 'bars';
+          });
+          break;
+        case 'NUDGE_CIRCLE_CYCLES':
+          StateStore.update((s) => {
+            const nextVal = Math.max(1, Math.min(32, s.circle.cyclesPerChange + (Number(payload) || 0)));
+            s.circle.cyclesPerChange = nextVal;
+          });
+          break;
+        case 'SET_CIRCLE_AUTO_ENABLED':
+          StateStore.update(
+            (s) => {
+              s.circle.autoEnabled =
+                typeof payload === 'boolean' ? payload : !s.circle.autoEnabled;
+            },
+            { touchTimestamp: false }
+          );
+          break;
         case 'SET_ACTIVE_TAB':
           StateStore.update(
             (s) => {
@@ -2255,7 +2304,8 @@
   })();
 
   /* ==========================================================================
-   * 5. SVG 五度圈渲染器（CircleOfFifthsRenderer）
+   * 5. SVG 五度圈轉盤渲染器（CircleOfFifthsRenderer）
+   *    旋轉轉盤概念：目前主音永遠平滑旋轉至 12 點鐘正上方，音名文字反向補償保持正向
    * ========================================================================== */
   const CircleOfFifthsRenderer = (() => {
     const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -2289,236 +2339,304 @@
       ].join(' ');
     }
 
-    function render(containerEl, triad, onSelectRoot) {
-      const size = 280;
+    // 計算最短路徑的累積旋轉角度，使目前主音平滑旋轉到 12 點鐘正上方
+    function computeNextTurntableAngle(prevAngle, activeIdx) {
+      const safeIdx = activeIdx >= 0 ? activeIdx : 0;
+      const targetMod = (((-safeIdx * 30) % 360) + 360) % 360;
+      if (!Number.isFinite(prevAngle)) {
+        return -safeIdx * 30;
+      }
+      const currentMod = ((prevAngle % 360) + 360) % 360;
+      let delta = targetMod - currentMod;
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+      return prevAngle + delta;
+    }
+
+    function createTurntableView(mode) {
+      const isCompact = mode === 'compact';
+      const size = isCompact ? 180 : 280;
       const cx = size / 2;
-      const cy = size / 2;
-      const outerR = 132;
-      const midR = 88;
-      const innerR = 54;
+      const cy = isCompact ? 94 : 146;
+      const outerR = isCompact ? 80 : 126;
+      const midR = isCompact ? 38 : 83;
+      const innerR = isCompact ? 38 : 50;
 
       const svg = createEl('svg', {
         viewBox: `0 0 ${size} ${size}`,
-        class: 'circle-svg',
+        class: isCompact ? 'mini-cof-svg' : 'circle-svg',
         role: 'group',
-        'aria-label': '五度圈主音選擇轉盤'
+        'aria-label': isCompact ? '精簡主音五度圈轉盤' : '五度圈主音選擇轉盤'
       });
 
-      const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
+      const translateLayer = createEl('g', {
+        transform: `translate(${cx}, ${cy})`
+      });
+      const wheelEl = createEl('g', { class: 'cof-wheel' });
+      translateLayer.appendChild(wheelEl);
+
+      const wedgeRefs = [];
+      const uprightEls = [];
 
       MusicTheory.CIRCLE_OF_FIFTHS.forEach((entry, idx) => {
         const centerDeg = -90 + idx * 30;
         const startDeg = centerDeg - 15;
         const endDeg = centerDeg + 15;
-
-        const isActive = entry.pc === triad.rootPc;
-        const isNeighbor =
-          activeIdx !== -1 &&
-          (idx === (activeIdx + 1) % 12 || idx === (activeIdx + 11) % 12);
+        const shortMajor = isCompact && entry.pc === 6 ? 'F♯' : entry.majorLabel;
 
         const wedgeGroup = createEl('g', {
-          class: 'cof-wedge',
+          class: isCompact ? 'mini-cof-wedge' : 'cof-wedge',
           role: 'button',
           tabindex: '0',
-          'aria-label': `選擇主音 ${entry.majorLabel}（關係小調 ${entry.minorLabel}）`,
-          'aria-pressed': String(isActive)
+          'aria-label': isCompact
+            ? `選擇主音 ${entry.majorLabel}`
+            : `選擇主音 ${entry.majorLabel}（關係小調 ${entry.minorLabel}）`,
+          'aria-pressed': 'false'
         });
 
-        wedgeGroup.appendChild(
-          createEl('path', {
-            d: describeRingWedge(cx, cy, midR, outerR, startDeg, endDeg),
-            fill: isActive ? '#ef4444' : isNeighbor ? '#1e324a' : '#1b263b',
-            stroke: isActive ? '#fecaca' : isNeighbor ? '#38bdf8' : '#0f172a',
-            'stroke-width': isActive ? 2.2 : 1.5,
-            class: 'cof-outer-path'
-          })
-        );
+        const outerPath = createEl('path', {
+          d: describeRingWedge(0, 0, midR, outerR, startDeg, endDeg),
+          class: 'cof-outer-path'
+        });
+        wedgeGroup.appendChild(outerPath);
 
-        wedgeGroup.appendChild(
-          createEl('path', {
-            d: describeRingWedge(cx, cy, innerR, midR - 2, startDeg, endDeg),
-            fill: isActive ? 'rgba(239, 68, 68, 0.22)' : '#111a2c',
+        let innerPath = null;
+        let innerText = null;
+        if (!isCompact) {
+          innerPath = createEl('path', {
+            d: describeRingWedge(0, 0, innerR, midR - 2, startDeg, endDeg),
             stroke: '#0f172a',
             'stroke-width': 1.2
-          })
-        );
+          });
+          wedgeGroup.appendChild(innerPath);
+        }
 
-        const outerLabelPos = polarToCartesian(cx, cy, (midR + outerR) / 2, centerDeg);
+        const outerLabelPos = polarToCartesian(0, 0, (midR + outerR) / 2, centerDeg);
+        const outerPosWrap = createEl('g', {
+          transform: `translate(${outerLabelPos.x.toFixed(2)}, ${outerLabelPos.y.toFixed(2)})`
+        });
+        const outerUpright = createEl('g', { class: 'cof-label-upright' });
         const outerText = createEl('text', {
-          x: outerLabelPos.x.toFixed(2),
-          y: (outerLabelPos.y + 5).toFixed(2),
+          x: 0,
+          y: isCompact ? 4.5 : 5,
           'text-anchor': 'middle',
-          fill: isActive ? '#ffffff' : isNeighbor ? '#e0f2fe' : '#e2e8f0',
-          'font-size': entry.majorLabel.length > 3 ? 11.5 : 14.5,
+          'font-size': isCompact
+            ? shortMajor.length > 1
+              ? 12.5
+              : 14
+            : entry.majorLabel.length > 3
+              ? 11
+              : 14,
           'font-weight': 800,
           'pointer-events': 'none'
         });
-        outerText.textContent = entry.majorLabel;
-        wedgeGroup.appendChild(outerText);
+        outerText.textContent = shortMajor;
+        outerUpright.appendChild(outerText);
+        outerPosWrap.appendChild(outerUpright);
+        wedgeGroup.appendChild(outerPosWrap);
+        uprightEls.push(outerUpright);
 
-        const innerLabelPos = polarToCartesian(cx, cy, (innerR + midR - 2) / 2, centerDeg);
-        const innerText = createEl('text', {
-          x: innerLabelPos.x.toFixed(2),
-          y: (innerLabelPos.y + 4).toFixed(2),
-          'text-anchor': 'middle',
-          fill: isActive ? '#fecaca' : '#94a3b8',
-          'font-size': 10.5,
-          'font-weight': isActive ? 700 : 500,
-          'pointer-events': 'none'
+        if (!isCompact) {
+          const innerLabelPos = polarToCartesian(0, 0, (innerR + midR - 2) / 2, centerDeg);
+          const innerPosWrap = createEl('g', {
+            transform: `translate(${innerLabelPos.x.toFixed(2)}, ${innerLabelPos.y.toFixed(2)})`
+          });
+          const innerUpright = createEl('g', { class: 'cof-label-upright' });
+          innerText = createEl('text', {
+            x: 0,
+            y: 3.8,
+            'text-anchor': 'middle',
+            'font-size': 10,
+            'pointer-events': 'none'
+          });
+          innerText.textContent = entry.minorLabel;
+          innerUpright.appendChild(innerText);
+          innerPosWrap.appendChild(innerUpright);
+          wedgeGroup.appendChild(innerPosWrap);
+          uprightEls.push(innerUpright);
+        }
+
+        wheelEl.appendChild(wedgeGroup);
+        wedgeRefs.push({
+          entry,
+          idx,
+          wedgeGroup,
+          outerPath,
+          innerPath,
+          outerText,
+          innerText
         });
-        innerText.textContent = entry.minorLabel;
-        wedgeGroup.appendChild(innerText);
-
-        const handleSelect = () => {
-          if (typeof onSelectRoot === 'function') onSelectRoot(entry.pc);
-        };
-
-        wedgeGroup.addEventListener('click', handleSelect);
-        wedgeGroup.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleSelect();
-          }
-        });
-
-        svg.appendChild(wedgeGroup);
       });
 
+      svg.appendChild(translateLayer);
+
+      // 12 點鐘正上方固定指針（清楚標示目前主音永遠對準頂點）
+      const pointerHalfW = isCompact ? 5.5 : 7.5;
+      const pointerTopY = isCompact ? 2 : 4;
+      const pointerTipY = isCompact ? 11 : 16;
       svg.appendChild(
-        createEl('circle', {
-          cx,
-          cy,
-          r: innerR - 3,
-          fill: '#0f172a',
-          stroke: '#334155',
-          'stroke-width': 1.5
+        createEl('polygon', {
+          points: `${cx - pointerHalfW},${pointerTopY} ${cx + pointerHalfW},${pointerTopY} ${cx},${pointerTipY}`,
+          fill: '#ef4444',
+          stroke: '#fecaca',
+          'stroke-width': isCompact ? 1 : 1.2,
+          'pointer-events': 'none'
         })
       );
 
+      // 中心資訊圓盤（清爽模式下點擊可快速開關自動換調）
+      const centerGroup = createEl('g', { class: 'cof-center-hit' });
+      const centerCircle = createEl('circle', {
+        cx,
+        cy,
+        r: innerR - (isCompact ? 2 : 3),
+        fill: '#0f172a',
+        stroke: '#334155',
+        'stroke-width': 1.5
+      });
+      centerGroup.appendChild(centerCircle);
+
       const centerChord = createEl('text', {
         x: cx,
-        y: cy - 3,
+        y: isCompact ? cy + 2 : cy - 3,
         'text-anchor': 'middle',
         fill: '#f8fafc',
-        'font-size': triad.shortSymbol.length > 4 ? 17 : 20,
-        'font-weight': 800
+        'font-weight': 800,
+        'pointer-events': 'none'
       });
-      centerChord.textContent = triad.shortSymbol;
-      svg.appendChild(centerChord);
+      centerGroup.appendChild(centerChord);
 
       const centerSub = createEl('text', {
         x: cx,
-        y: cy + 16,
+        y: isCompact ? cy + 16 : cy + 15,
         'text-anchor': 'middle',
         fill: '#94a3b8',
-        'font-size': 11,
-        'font-weight': 600
+        'font-size': isCompact ? 9.5 : 10.5,
+        'font-weight': 700,
+        'pointer-events': 'none'
       });
-      centerSub.textContent = triad.type.nameZh;
-      svg.appendChild(centerSub);
+      centerGroup.appendChild(centerSub);
 
-      containerEl.innerHTML = '';
-      containerEl.appendChild(svg);
-    }
+      svg.appendChild(centerGroup);
 
-    // 清爽模式專用：單環精簡五度圈（僅 12 主音，移除內圈小三度，扇形更寬厚好點）
-    function renderCompactMajorOnly(containerEl, triad, onSelectRoot) {
-      const size = 180;
-      const cx = size / 2;
-      const cy = size / 2;
-      const outerR = 86;
-      const innerR = 40;
+      const view = {
+        mode,
+        svg,
+        wheelEl,
+        wedgeRefs,
+        uprightEls,
+        centerGroup,
+        centerCircle,
+        centerChord,
+        centerSub,
+        angle: Number.NaN,
+        onSelectRoot: null,
+        onCenterClick: null
+      };
 
-      const svg = createEl('svg', {
-        viewBox: `0 0 ${size} ${size}`,
-        class: 'mini-cof-svg',
-        role: 'group',
-        'aria-label': '精簡主音五度圈轉盤'
-      });
-
-      const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
-
-      MusicTheory.CIRCLE_OF_FIFTHS.forEach((entry, idx) => {
-        const centerDeg = -90 + idx * 30;
-        const startDeg = centerDeg - 15;
-        const endDeg = centerDeg + 15;
-
-        const isActive = entry.pc === triad.rootPc;
-        const isNeighbor =
-          activeIdx !== -1 &&
-          (idx === (activeIdx + 1) % 12 || idx === (activeIdx + 11) % 12);
-
-        const shortMajor = entry.pc === 6 ? 'F♯' : entry.majorLabel;
-
-        const wedgeGroup = createEl('g', {
-          class: 'mini-cof-wedge',
-          role: 'button',
-          tabindex: '0',
-          'aria-label': `選擇主音 ${entry.majorLabel}`,
-          'aria-pressed': String(isActive)
-        });
-
-        wedgeGroup.appendChild(
-          createEl('path', {
-            d: describeRingWedge(cx, cy, innerR, outerR, startDeg, endDeg),
-            fill: isActive ? '#ef4444' : isNeighbor ? '#1e324a' : '#1b263b',
-            stroke: isActive ? '#fecaca' : isNeighbor ? '#38bdf8' : '#0f172a',
-            'stroke-width': isActive ? 2 : 1.4
-          })
-        );
-
-        const labelPos = polarToCartesian(cx, cy, (innerR + outerR) / 2, centerDeg);
-        const textEl = createEl('text', {
-          x: labelPos.x.toFixed(2),
-          y: (labelPos.y + 4.5).toFixed(2),
-          'text-anchor': 'middle',
-          fill: isActive ? '#ffffff' : isNeighbor ? '#e0f2fe' : '#e2e8f0',
-          'font-size': shortMajor.length > 1 ? 12.5 : 14,
-          'font-weight': 800,
-          'pointer-events': 'none'
-        });
-        textEl.textContent = shortMajor;
-        wedgeGroup.appendChild(textEl);
-
+      wedgeRefs.forEach((ref) => {
         const handleSelect = () => {
-          if (typeof onSelectRoot === 'function') onSelectRoot(entry.pc);
+          if (typeof view.onSelectRoot === 'function') view.onSelectRoot(ref.entry.pc);
         };
-
-        wedgeGroup.addEventListener('click', handleSelect);
-        wedgeGroup.addEventListener('keydown', (e) => {
+        ref.wedgeGroup.addEventListener('click', handleSelect);
+        ref.wedgeGroup.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             handleSelect();
           }
         });
-
-        svg.appendChild(wedgeGroup);
       });
 
-      svg.appendChild(
-        createEl('circle', {
-          cx,
-          cy,
-          r: innerR - 2,
-          fill: '#0f172a',
-          stroke: '#334155',
-          'stroke-width': 1.5
-        })
+      centerGroup.addEventListener('click', () => {
+        if (typeof view.onCenterClick === 'function') view.onCenterClick();
+      });
+
+      return view;
+    }
+
+    function updateTurntableView(containerEl, mode, triad, onSelectRoot, options = {}) {
+      let view = containerEl._cofView;
+      if (!view || view.mode !== mode || view.svg.parentElement !== containerEl) {
+        view = createTurntableView(mode);
+        containerEl.innerHTML = '';
+        containerEl.appendChild(view.svg);
+        containerEl._cofView = view;
+      }
+
+      view.onSelectRoot = onSelectRoot;
+      view.onCenterClick = options.onCenterClick || null;
+
+      const isCompact = mode === 'compact';
+      const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
+      const nextAngle = computeNextTurntableAngle(view.angle, activeIdx);
+      view.angle = nextAngle;
+
+      view.wheelEl.style.transform = `rotate(${nextAngle}deg)`;
+      const counterRot = `rotate(${-nextAngle}deg)`;
+      view.uprightEls.forEach((el) => {
+        el.style.transform = counterRot;
+      });
+
+      view.wedgeRefs.forEach(({ entry, idx, wedgeGroup, outerPath, innerPath, outerText, innerText }) => {
+        const isActive = entry.pc === triad.rootPc;
+        const isNeighbor =
+          activeIdx !== -1 &&
+          (idx === (activeIdx + 1) % 12 || idx === (activeIdx + 11) % 12);
+
+        wedgeGroup.setAttribute('aria-pressed', String(isActive));
+        outerPath.setAttribute('fill', isActive ? '#ef4444' : isNeighbor ? '#1e324a' : '#1b263b');
+        outerPath.setAttribute('stroke', isActive ? '#fecaca' : isNeighbor ? '#38bdf8' : '#0f172a');
+        outerPath.setAttribute('stroke-width', String(isActive ? (isCompact ? 2 : 2.2) : isCompact ? 1.4 : 1.5));
+        outerText.setAttribute('fill', isActive ? '#ffffff' : isNeighbor ? '#e0f2fe' : '#e2e8f0');
+
+        if (innerPath) {
+          innerPath.setAttribute('fill', isActive ? 'rgba(239, 68, 68, 0.22)' : '#111a2c');
+        }
+        if (innerText) {
+          innerText.setAttribute('fill', isActive ? '#fecaca' : '#94a3b8');
+          innerText.setAttribute('font-weight', isActive ? '700' : '500');
+        }
+      });
+
+      const autoEnabled = Boolean(options.autoEnabled);
+      const autoStatusText = options.autoStatusText || '';
+
+      view.centerCircle.setAttribute('stroke', autoEnabled ? '#34d399' : '#334155');
+      view.centerCircle.setAttribute('stroke-width', autoEnabled ? '2.2' : '1.5');
+      view.centerChord.textContent = triad.shortSymbol;
+      view.centerChord.setAttribute(
+        'font-size',
+        isCompact
+          ? triad.shortSymbol.length > 4
+            ? '12.5'
+            : '15'
+          : triad.shortSymbol.length > 4
+            ? '16.5'
+            : '19.5'
       );
 
-      const centerChord = createEl('text', {
-        x: cx,
-        y: cy + 5,
-        'text-anchor': 'middle',
-        fill: '#f8fafc',
-        'font-size': triad.shortSymbol.length > 4 ? 13.5 : 15.5,
-        'font-weight': 800
-      });
-      centerChord.textContent = triad.shortSymbol;
-      svg.appendChild(centerChord);
+      if (isCompact) {
+        if (autoStatusText) {
+          view.centerChord.setAttribute('y', String(94 - 2));
+          view.centerSub.textContent = autoStatusText;
+          view.centerSub.setAttribute('fill', '#6ee7b7');
+        } else {
+          view.centerChord.setAttribute('y', String(94 + 5));
+          view.centerSub.textContent = '';
+        }
+      } else {
+        view.centerSub.textContent = autoStatusText || triad.type.nameZh;
+        view.centerSub.setAttribute('fill', autoEnabled ? '#6ee7b7' : '#94a3b8');
+      }
+    }
 
-      containerEl.innerHTML = '';
-      containerEl.appendChild(svg);
+    function render(containerEl, triad, onSelectRoot, options = {}) {
+      updateTurntableView(containerEl, 'full', triad, onSelectRoot, options);
+    }
+
+    // 清爽模式專用：單環精簡五度圈轉盤（僅 12 主音，移除內圈小三度，主音永遠置頂）
+    function renderCompactMajorOnly(containerEl, triad, onSelectRoot, options = {}) {
+      updateTurntableView(containerEl, 'compact', triad, onSelectRoot, options);
     }
 
     return { render, renderCompactMajorOnly };
@@ -3170,6 +3288,14 @@
   const elPracticeLayout = document.getElementById('practice-layout');
   const elCirclePanel = document.getElementById('circle-panel');
   const elCircleStage = document.getElementById('circle-stage');
+  const circleDirButtons = Array.from(document.querySelectorAll('.circle-dir-btn'));
+  const circleTriggerButtons = Array.from(document.querySelectorAll('.circle-trigger-btn'));
+  const elBtnCircleCyclesDec = document.getElementById('btn-circle-cycles-dec');
+  const elBtnCircleCyclesInc = document.getElementById('btn-circle-cycles-inc');
+  const elCircleCyclesValue = document.getElementById('circle-cycles-value');
+  const elCircleAutoUnit = document.getElementById('circle-auto-unit');
+  const elCircleAutoNextPill = document.getElementById('circle-auto-next-pill');
+  const elBtnCircleAutoToggle = document.getElementById('btn-circle-auto-toggle');
 
   const elRootSelector = document.getElementById('root-selector');
   const elBtnRootPrev = document.getElementById('btn-root-prev');
@@ -3301,6 +3427,157 @@
   let autoplayTimer = null;
   let lastAutoScrollKey = null;
   let activeVisualBeat = -1;
+  const circleAutoProgress = {
+    seenFirstBeat: false,
+    completedCycles: 0
+  };
+
+  function resetCircleAutoProgress(keepFirstBeat = false) {
+    circleAutoProgress.completedCycles = 0;
+    if (!keepFirstBeat) {
+      circleAutoProgress.seenFirstBeat = false;
+    }
+  }
+
+  function getCircleNextKeyLabel(state) {
+    const step = state.circle.direction === 'fourth' ? -1 : 1;
+    const nextPc = MusicTheory.stepCircleOfFifths(state.chord.rootPc, step);
+    const entry = MusicTheory.CIRCLE_OF_FIFTHS.find((item) => item.pc === nextPc);
+    return entry ? entry.majorLabel : '';
+  }
+
+  function getCircleCenterAutoStatus(state) {
+    if (!state.circle.autoEnabled) return '';
+    const icon = state.circle.direction === 'fourth' ? '↺' : '↻';
+    const total = state.circle.cyclesPerChange;
+    const isBars = state.circle.triggerMode === 'bars';
+    const active = isBars ? MetronomeEngine.isPlaying() : Boolean(autoplayTimer);
+    if (!active) return `${icon} 待命`;
+    const currentStepNum = Math.min(total, circleAutoProgress.completedCycles + 1);
+    return `${icon} ${currentStepNum}/${total}`;
+  }
+
+  function renderCircleAutoUi(state) {
+    const circle = state.circle;
+    const isFourth = circle.direction === 'fourth';
+    const isBars = circle.triggerMode === 'bars';
+    const nextKey = getCircleNextKeyLabel(state);
+
+    circleDirButtons.forEach((btn) => {
+      const active = btn.dataset.circleDir === circle.direction;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    circleTriggerButtons.forEach((btn) => {
+      const active = btn.dataset.circleTrigger === circle.triggerMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+
+    if (elCircleCyclesValue) {
+      elCircleCyclesValue.textContent = String(circle.cyclesPerChange);
+    }
+    if (elBtnCircleCyclesDec) {
+      elBtnCircleCyclesDec.disabled = circle.cyclesPerChange <= 1;
+    }
+    if (elBtnCircleCyclesInc) {
+      elBtnCircleCyclesInc.disabled = circle.cyclesPerChange >= 32;
+    }
+    if (elCircleAutoUnit) {
+      elCircleAutoUnit.textContent = isBars ? '小節換調' : '圈換調';
+    }
+    if (elCircleAutoNextPill) {
+      elCircleAutoNextPill.textContent = `下調 ${nextKey}`;
+    }
+
+    if (elBtnCircleAutoToggle) {
+      const enabled = Boolean(circle.autoEnabled);
+      elBtnCircleAutoToggle.classList.toggle('is-running', enabled);
+      elBtnCircleAutoToggle.setAttribute('aria-pressed', String(enabled));
+      if (enabled) {
+        const runningSource = isBars ? MetronomeEngine.isPlaying() : Boolean(autoplayTimer);
+        const curNum = Math.min(circle.cyclesPerChange, circleAutoProgress.completedCycles + 1);
+        const unit = isBars ? '小節' : '圈';
+        elBtnCircleAutoToggle.textContent = runningSource
+          ? `⏹ 停止換調 · 第 ${curNum}/${circle.cyclesPerChange} ${unit} → ${nextKey}`
+          : `⏹ 停止換調（請啟動${isBars ? '節拍器' : '自動步進'}）`;
+      } else {
+        const dirText = isFourth ? '↺ 四度' : '↻ 五度';
+        const unit = isBars ? '小節' : '圈';
+        elBtnCircleAutoToggle.textContent = `▶ 啟動（每 ${circle.cyclesPerChange} ${unit} ${dirText}）`;
+      }
+    }
+  }
+
+  function refreshCircleTurntablesOnly(state) {
+    const triad = MusicTheory.buildTriad(
+      state.chord.rootPc,
+      state.chord.triadType,
+      state.display.accidentalPref
+    );
+    const cofOpts = {
+      autoEnabled: Boolean(state.circle.autoEnabled),
+      autoStatusText: getCircleCenterAutoStatus(state),
+      onCenterClick: toggleCircleAutoCycle
+    };
+    const isFocusActive =
+      Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
+    if (isFocusActive && elFocusCofSlot) {
+      CircleOfFifthsRenderer.renderCompactMajorOnly(
+        elFocusCofSlot,
+        triad,
+        (pc) => {
+          selectedCellKey = null;
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          inputModule.dispatchAction('SET_ROOT', pc);
+        },
+        cofOpts
+      );
+    }
+    if (state.display.showCircleOfFifths && elCircleStage) {
+      CircleOfFifthsRenderer.render(
+        elCircleStage,
+        triad,
+        (pc) => {
+          selectedCellKey = null;
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          inputModule.dispatchAction('SET_ROOT', pc);
+        },
+        cofOpts
+      );
+    }
+    renderCircleAutoUi(state);
+  }
+
+  function toggleCircleAutoCycle() {
+    const state = StateStore.getState();
+    const nextEnabled = !state.circle.autoEnabled;
+    resetCircleAutoProgress(false);
+
+    if (nextEnabled) {
+      inputModule.dispatchAction('SET_CIRCLE_AUTO_ENABLED', true);
+      const latest = StateStore.getState();
+      const dirText = latest.circle.direction === 'fourth' ? '↺ 四度進行' : '↻ 五度進行';
+      if (latest.circle.triggerMode === 'bars') {
+        if (!MetronomeEngine.isPlaying()) {
+          MetronomeEngine.start();
+        } else {
+          circleAutoProgress.seenFirstBeat = true;
+        }
+        showToast(`已啟動自動換調：每 ${latest.circle.cyclesPerChange} 小節 ${dirText}`);
+      } else {
+        if (!autoplayTimer) {
+          toggleAutoplay();
+        }
+        showToast(`已啟動自動換調：每 ${latest.circle.cyclesPerChange} 圈行進 ${dirText}`);
+      }
+      refreshCircleTurntablesOnly(StateStore.getState());
+    } else {
+      inputModule.dispatchAction('SET_CIRCLE_AUTO_ENABLED', false);
+      showToast('已停止五度圈自動換調');
+    }
+  }
 
   const BEAT_STATE_LABELS = {
     strong: '強拍',
@@ -3322,14 +3599,44 @@
     }
     if (elMetroPlayIcon) elMetroPlayIcon.textContent = playing ? '⏹' : '▶';
     if (elMetroPlayText) elMetroPlayText.textContent = playing ? '停止' : '開始';
+
+    if (!playing) {
+      resetCircleAutoProgress(false);
+    }
+    const latest = StateStore.getState();
+    if (latest?.circle) {
+      refreshCircleTurntablesOnly(latest);
+    }
   }
 
   function highlightVisualBeatPad(beatIdx) {
     activeVisualBeat = beatIdx;
-    if (!elMetroBeatPads) return;
-    elMetroBeatPads.querySelectorAll('.sync-pad').forEach((pad, idx) => {
-      pad.classList.toggle('is-beat-now', idx === beatIdx);
-    });
+    if (elMetroBeatPads) {
+      elMetroBeatPads.querySelectorAll('.sync-pad').forEach((pad, idx) => {
+        pad.classList.toggle('is-beat-now', idx === beatIdx);
+      });
+    }
+
+    // 節拍器小節自動換調：於每個小節第 1 拍（beatIdx === 0）累計並於達到循環次數時自動旋轉五度圈
+    if (beatIdx === 0) {
+      const state = StateStore.getState();
+      if (state.circle.autoEnabled && state.circle.triggerMode === 'bars') {
+        if (!circleAutoProgress.seenFirstBeat) {
+          circleAutoProgress.seenFirstBeat = true;
+          refreshCircleTurntablesOnly(state);
+        } else {
+          circleAutoProgress.completedCycles += 1;
+          if (circleAutoProgress.completedCycles >= state.circle.cyclesPerChange) {
+            circleAutoProgress.completedCycles = 0;
+            const step = state.circle.direction === 'fourth' ? -1 : 1;
+            selectedCellKey = null;
+            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
+          } else {
+            refreshCircleTurntablesOnly(state);
+          }
+        }
+      }
+    }
   }
 
   function renderMetronomeUi(metro) {
@@ -3808,6 +4115,10 @@
     elBtnVoicingAutoplay.classList.remove('is-playing');
     elBtnVoicingAutoplay.setAttribute('aria-pressed', 'false');
     elBtnVoicingAutoplay.textContent = '▶ 自動步進';
+    if (StateStore.getState().circle.triggerMode === 'voicing') {
+      resetCircleAutoProgress(false);
+      refreshCircleTurntablesOnly(StateStore.getState());
+    }
     if (!silent) showToast('已停止自動步進');
   }
 
@@ -3893,6 +4204,27 @@
       if (!latest.voicing.traversalEnabled || latest.ui.activeTab !== 'view-fretboard') {
         stopAutoplay(true);
         return;
+      }
+      const { sequence: latestSeq } = getPracticeContext(latest);
+      if (
+        latestSeq.length > 0 &&
+        latest.circle.autoEnabled &&
+        latest.circle.triggerMode === 'voicing'
+      ) {
+        const nextStep = (latest.voicing.stepIndex + 1) % latestSeq.length;
+        if (nextStep === 0) {
+          circleAutoProgress.completedCycles += 1;
+          if (circleAutoProgress.completedCycles >= latest.circle.cyclesPerChange) {
+            circleAutoProgress.completedCycles = 0;
+            const step = latest.circle.direction === 'fourth' ? -1 : 1;
+            selectedCellKey = null;
+            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
+            return;
+          }
+          stepVoicing(1);
+          refreshCircleTurntablesOnly(StateStore.getState());
+          return;
+        }
       }
       stepVoicing(1);
     }, intervalMs);
@@ -4002,11 +4334,23 @@
       elBtnFocusMode.setAttribute('aria-pressed', String(isFocusActive));
     }
 
+    const circleRenderOptions = {
+      autoEnabled: Boolean(state.circle.autoEnabled),
+      autoStatusText: getCircleCenterAutoStatus(state),
+      onCenterClick: toggleCircleAutoCycle
+    };
+
     if (isFocusActive && elFocusCofSlot) {
-      CircleOfFifthsRenderer.renderCompactMajorOnly(elFocusCofSlot, triad, (pc) => {
-        selectedCellKey = null;
-        inputModule.dispatchAction('SET_ROOT', pc);
-      });
+      CircleOfFifthsRenderer.renderCompactMajorOnly(
+        elFocusCofSlot,
+        triad,
+        (pc) => {
+          selectedCellKey = null;
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          inputModule.dispatchAction('SET_ROOT', pc);
+        },
+        circleRenderOptions
+      );
     }
 
     const showCircle = Boolean(state.display.showCircleOfFifths);
@@ -4031,11 +4375,18 @@
     }
 
     if (showCircle) {
-      CircleOfFifthsRenderer.render(elCircleStage, triad, (pc) => {
-        selectedCellKey = null;
-        inputModule.dispatchAction('SET_ROOT', pc);
-      });
+      CircleOfFifthsRenderer.render(
+        elCircleStage,
+        triad,
+        (pc) => {
+          selectedCellKey = null;
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          inputModule.dispatchAction('SET_ROOT', pc);
+        },
+        circleRenderOptions
+      );
     }
+    renderCircleAutoUi(state);
 
     // 3. 基本和弦與顯示控制列（方案 B 根音按鈕同步目前主音）
     if (elRootTriggerLabel) {
@@ -4593,13 +4944,41 @@
 
     elBtnCircleCcw.addEventListener('click', () => {
       selectedCellKey = null;
+      resetCircleAutoProgress(MetronomeEngine.isPlaying());
       inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
     });
 
     elBtnCircleCw.addEventListener('click', () => {
       selectedCellKey = null;
+      resetCircleAutoProgress(MetronomeEngine.isPlaying());
       inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
     });
+
+    circleDirButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        resetCircleAutoProgress(MetronomeEngine.isPlaying());
+        inputModule.dispatchAction('SET_CIRCLE_DIRECTION', btn.dataset.circleDir);
+      });
+    });
+
+    circleTriggerButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        resetCircleAutoProgress(false);
+        inputModule.dispatchAction('SET_CIRCLE_TRIGGER_MODE', btn.dataset.circleTrigger);
+      });
+    });
+
+    elBtnCircleCyclesDec?.addEventListener('click', () => {
+      resetCircleAutoProgress(MetronomeEngine.isPlaying());
+      inputModule.dispatchAction('NUDGE_CIRCLE_CYCLES', -1);
+    });
+
+    elBtnCircleCyclesInc?.addEventListener('click', () => {
+      resetCircleAutoProgress(MetronomeEngine.isPlaying());
+      inputModule.dispatchAction('NUDGE_CIRCLE_CYCLES', 1);
+    });
+
+    elBtnCircleAutoToggle?.addEventListener('click', toggleCircleAutoCycle);
 
     typeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {

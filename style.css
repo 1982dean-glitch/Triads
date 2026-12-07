@@ -1493,11 +1493,11 @@ button:focus-visible {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 7px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 5px;
 }
 
 .circle-card[hidden] {
@@ -1508,18 +1508,20 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .circle-card-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
+  line-height: 1.2;
 }
 
 .circle-card-sub {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-muted);
+  line-height: 1.2;
 }
 
 .circle-stage {
@@ -1527,23 +1529,35 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 230px;
+  min-height: 174px;
 }
 
 .circle-svg {
   width: 100%;
-  max-width: 264px;
+  max-width: 196px;
   height: auto;
   display: block;
   user-select: none;
 }
 
-.cof-wedge {
+.cof-wheel,
+.cof-label-upright {
+  transform-origin: 0 0;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cof-wedge,
+.mini-cof-wedge {
   cursor: pointer;
 }
 
-.cof-wedge:hover .cof-outer-path {
+.cof-wedge:hover .cof-outer-path,
+.mini-cof-wedge:hover .cof-outer-path {
   filter: brightness(1.22);
+}
+
+.cof-center-hit {
+  cursor: pointer;
 }
 
 .circle-quick-nav {
@@ -1553,8 +1567,100 @@ button:focus-visible {
 }
 
 .btn-circle-step {
-  font-size: 13px;
+  font-size: 12.5px;
   padding: 0 6px;
+}
+
+/* 五度圈自動換調控制區 */
+.circle-auto-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border-subtle);
+}
+
+.circle-auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.circle-auto-seg {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.circle-auto-seg .seg-btn {
+  padding: 0 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.circle-auto-count-row {
+  gap: 5px;
+}
+
+.circle-auto-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.circle-count-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+}
+
+.btn-circle-nudge {
+  min-width: 36px;
+  min-height: var(--touch-min);
+  padding: 0;
+  font-size: 16px;
+}
+
+.circle-cycles-value {
+  min-width: 24px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.circle-next-pill {
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.btn-circle-auto-toggle {
+  width: 100%;
+  font-size: 13px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.btn-circle-auto-toggle.is-running {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(5, 150, 105, 0.24));
+  border-color: #34d399;
+  color: #a7f3d0;
 }
 
 /* 指板核心視覺卡片 */
