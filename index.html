@@ -48,6 +48,18 @@
 
           <button
             type="button"
+            id="tab-btn-timers"
+            class="tab-btn"
+            data-target="view-timers"
+            aria-controls="view-timers"
+            aria-selected="false"
+          >
+            <span class="tab-icon" aria-hidden="true">⏱</span>
+            <span class="tab-label">練習計時</span>
+          </button>
+
+          <button
+            type="button"
             id="tab-btn-settings"
             class="tab-btn"
             data-target="view-settings"
@@ -379,6 +391,19 @@
               </div>
             </div>
 
+            <!-- 提案 3：Multi Timer 底部單鍵收納橫向快速列（一般模式與清爽放大模式皆可展開） -->
+            <div id="timer-bottom-drawer" class="timer-bottom-drawer" hidden>
+              <div id="timer-bottom-list" class="timer-bottom-list" aria-live="polite"></div>
+              <div class="bottom-mt-side-actions">
+                <button type="button" id="btn-timer-seq-drawer" class="btn btn-primary btn-drawer-side" aria-pressed="false">
+                  ▶ 連播
+                </button>
+                <button type="button" id="btn-timer-manage-jump" class="btn btn-secondary btn-drawer-side">
+                  ⚙ 課表
+                </button>
+              </div>
+            </div>
+
             <div class="fretboard-footer fretboard-footer-bar">
               <div class="footer-left-group">
                 <button
@@ -392,6 +417,19 @@
                   <span id="voicing-drawer-btn-text">行進控制</span>
                   <span id="voicing-drawer-chevron" aria-hidden="true">▾</span>
                 </button>
+
+                <button
+                  type="button"
+                  id="btn-toggle-timer-drawer"
+                  class="btn btn-timer-drawer"
+                  aria-expanded="false"
+                  aria-controls="timer-bottom-drawer"
+                >
+                  <span aria-hidden="true">⏱</span>
+                  <span id="timer-drawer-btn-text">多組計時</span>
+                  <span id="timer-drawer-chevron" aria-hidden="true">▾</span>
+                </button>
+
                 <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
               </div>
 
@@ -412,6 +450,31 @@
               </div>
             </div>
           </section>
+        </div>
+      </section>
+
+      <!-- 提案 1：專屬課表管理分頁（Multi Timer） -->
+      <section id="view-timers" class="tab-view" aria-labelledby="tab-btn-timers" hidden>
+        <div class="timer-page-shell">
+          <div class="timer-page-toolbar">
+            <div class="timer-page-title-group">
+              <h2>多組練習計時器（Multi Timer）</h2>
+              <span id="timer-page-summary">可多組同時倒數，或開啟「循序連播」依課表自動切換並播放提示音</span>
+            </div>
+            <div class="timer-toolbar-actions">
+              <button type="button" id="btn-timer-seq-page" class="btn btn-primary" aria-pressed="false">
+                ▶ 循序連播全部
+              </button>
+              <button type="button" id="btn-timer-reset-all" class="btn btn-secondary">
+                ↺ 全部重設
+              </button>
+              <button type="button" id="btn-timer-add" class="btn btn-secondary">
+                ＋ 新增計時器
+              </button>
+            </div>
+          </div>
+
+          <div id="timer-cards-grid" class="timer-cards-grid" aria-live="polite"></div>
         </div>
       </section>
 
@@ -596,6 +659,59 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- 新增／編輯計時器彈窗 -->
+  <div id="timer-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="timer-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="timer-modal-title">新增練習計時器</h2>
+        <button type="button" id="btn-timer-modal-close" class="btn btn-icon-only" aria-label="關閉視窗">✕</button>
+      </div>
+
+      <form id="timer-modal-form" class="modal-form">
+        <input type="hidden" id="timer-edit-id" value="">
+
+        <div class="setting-field">
+          <label for="input-timer-name">練習項目名稱</label>
+          <input
+            type="text"
+            id="input-timer-name"
+            placeholder="例如：大三和弦 1-2-3 弦爬把位"
+            maxlength="40"
+            required
+          >
+        </div>
+
+        <div class="modal-time-row">
+          <div class="setting-field">
+            <label for="input-timer-min">分鐘（0–180）</label>
+            <input type="number" id="input-timer-min" min="0" max="180" value="5" inputmode="numeric" required>
+          </div>
+          <div class="setting-field">
+            <label for="input-timer-sec">秒數（0–59）</label>
+            <input type="number" id="input-timer-sec" min="0" max="59" value="0" inputmode="numeric" required>
+          </div>
+        </div>
+
+        <div class="quick-duration-row" aria-label="常用時長快選">
+          <button type="button" class="btn btn-secondary btn-quick-dur" data-dur-sec="180">3 分鐘</button>
+          <button type="button" class="btn btn-secondary btn-quick-dur" data-dur-sec="300">5 分鐘</button>
+          <button type="button" class="btn btn-secondary btn-quick-dur" data-dur-sec="600">10 分鐘</button>
+          <button type="button" class="btn btn-secondary btn-quick-dur" data-dur-sec="900">15 分鐘</button>
+        </div>
+
+        <label class="toggle-row" for="toggle-timer-capture-preset">
+          <input type="checkbox" id="toggle-timer-capture-preset" checked>
+          <span id="timer-capture-label">綁定目前指板與節拍器快照（點「套用去練」自動切換）</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-timer-modal-cancel" class="btn btn-secondary">取消</button>
+          <button type="submit" class="btn btn-primary">儲存計時器</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- 浮動通知提示 -->

@@ -349,10 +349,126 @@
    * ========================================================================== */
   const STORAGE_KEY = 'guitar_triad_trainer_app_state_v1';
 
+  function createDefaultTimers() {
+    return [
+      {
+        id: 'timer-major-123',
+        name: '大三和弦 1-2-3 弦爬把位',
+        durationSec: 300,
+        remainingSec: 300,
+        completedCount: 0,
+        preset: {
+          rootPc: 0,
+          triadType: 'major',
+          stringSet: '1-2-3',
+          inversion: 'all',
+          bpm: 80,
+          showCircleOfFifths: false
+        }
+      },
+      {
+        id: 'timer-dim-345',
+        name: '減三和弦 3-4-5 弦轉位',
+        durationSec: 300,
+        remainingSec: 300,
+        completedCount: 0,
+        preset: {
+          rootPc: 0,
+          triadType: 'diminished',
+          stringSet: '3-4-5',
+          inversion: 'all',
+          bpm: 60,
+          showCircleOfFifths: false
+        }
+      },
+      {
+        id: 'timer-cof-12keys',
+        name: '五度圈 12 調四度進行',
+        durationSec: 600,
+        remainingSec: 600,
+        completedCount: 0,
+        preset: {
+          rootPc: 0,
+          triadType: 'major',
+          stringSet: 'all',
+          inversion: 'all',
+          bpm: 90,
+          showCircleOfFifths: true
+        }
+      }
+    ];
+  }
+
+  function sanitizeTimerPreset(rawPreset) {
+    if (!rawPreset || typeof rawPreset !== 'object') return null;
+    const rootNum = Number(rawPreset.rootPc);
+    const rootPc = Number.isInteger(rootNum) && rootNum >= 0 && rootNum < 12 ? rootNum : 0;
+    const triadType = MusicTheory.TRIAD_TYPES[rawPreset.triadType] ? rawPreset.triadType : 'major';
+    const stringSet =
+      rawPreset.stringSet === 'all' || Boolean(MusicTheory.STRING_SETS[rawPreset.stringSet])
+        ? rawPreset.stringSet
+        : 'all';
+    const inversion =
+      rawPreset.inversion === 'all' || Boolean(MusicTheory.INVERSIONS[rawPreset.inversion])
+        ? rawPreset.inversion
+        : 'all';
+    const bpmNum = Number(rawPreset.bpm);
+    const bpm = Number.isFinite(bpmNum) ? Math.max(40, Math.min(240, Math.round(bpmNum))) : 100;
+    return {
+      rootPc,
+      triadType,
+      stringSet,
+      inversion,
+      bpm,
+      showCircleOfFifths: Boolean(rawPreset.showCircleOfFifths)
+    };
+  }
+
+  function sanitizeTimersState(rawTimers) {
+    const drawerOpen = Boolean(rawTimers?.drawerOpen);
+    if (!rawTimers || !Array.isArray(rawTimers.items)) {
+      return {
+        drawerOpen,
+        items: createDefaultTimers()
+      };
+    }
+
+    const seenIds = new Set();
+    const items = [];
+    rawTimers.items.slice(0, 24).forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') return;
+      let id = typeof rawItem.id === 'string' && rawItem.id.trim() ? rawItem.id.trim() : `timer-${idx + 1}`;
+      if (seenIds.has(id)) id = `${id}-${idx + 1}`;
+      seenIds.add(id);
+
+      const name = String(rawItem.name || '').trim().slice(0, 40) || `練習項目 ${idx + 1}`;
+      const durNum = Number(rawItem.durationSec);
+      const durationSec = Number.isFinite(durNum) ? Math.max(5, Math.min(10800, Math.round(durNum))) : 300;
+      const remNum = Number(rawItem.remainingSec);
+      const remainingSec =
+        Number.isFinite(remNum) && remNum > 0 && remNum <= durationSec
+          ? Math.round(remNum)
+          : durationSec;
+      const compNum = Number(rawItem.completedCount);
+      const completedCount = Number.isFinite(compNum) && compNum >= 0 ? Math.floor(compNum) : 0;
+
+      items.push({
+        id,
+        name,
+        durationSec,
+        remainingSec,
+        completedCount,
+        preset: sanitizeTimerPreset(rawItem.preset)
+      });
+    });
+
+    return { drawerOpen, items };
+  }
+
   function createDefaultAppState() {
     return {
       app: 'Guitar Triad Trainer',
-      schemaVersion: 3,
+      schemaVersion: 4,
       updatedAt: new Date().toISOString(),
       chord: {
         rootPc: 0,
@@ -387,6 +503,10 @@
         subdivision: 'quarter', // 'quarter' | 'eighth' | 'triplet' | 'sixteenth'
         syncopation: 'straight', // 'straight' | 'offbeat' | 'dotted' | 'swing'
         beatStates: ['strong', 'normal', 'normal', 'normal']
+      },
+      timers: {
+        drawerOpen: false,
+        items: createDefaultTimers()
       },
       ui: {
         activeTab: 'view-fretboard'
@@ -523,8 +643,9 @@
         autoplayMs: [1500, 2500, 4000].includes(autoplayMs) ? autoplayMs : 2500
       },
       metronome: sanitizeMetronomeState(raw.metronome),
+      timers: sanitizeTimersState(raw.timers),
       ui: {
-        activeTab: ['view-fretboard', 'view-settings'].includes(activeTab)
+        activeTab: ['view-fretboard', 'view-timers', 'view-settings'].includes(activeTab)
           ? activeTab
           : 'view-fretboard'
       },
@@ -1074,38 +1195,159 @@
   })();
 
   /* ==========================================================================
+   * 3.4 螢幕防休眠管理器（WakeLockManager）
+   *     節拍器播放或 Multi Timer 倒數時自動申請 Screen Wake Lock，避免 iPad 自動鎖屏
+   * ========================================================================== */
+  const WakeLockManager = (() => {
+    let sentinel = null;
+    let shouldHoldFn = () => false;
+
+    async function acquire() {
+      if (sentinel || !('wakeLock' in navigator) || document.visibilityState !== 'visible') {
+        return;
+      }
+      try {
+        const lock = await navigator.wakeLock.request('screen');
+        sentinel = lock;
+        lock.addEventListener('release', () => {
+          if (sentinel === lock) sentinel = null;
+        });
+      } catch (_err) {
+        // 低電量模式或瀏覽器不支援時靜默忽略
+      }
+    }
+
+    async function release() {
+      if (!sentinel) return;
+      const prev = sentinel;
+      sentinel = null;
+      try {
+        await prev.release();
+      } catch (_err) {
+        // 忽略重複釋放錯誤
+      }
+    }
+
+    function syncWakeLock() {
+      if (shouldHoldFn()) {
+        acquire();
+      } else {
+        release();
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncWakeLock();
+      }
+    });
+
+    return {
+      setCondition: (fn) => {
+        shouldHoldFn = typeof fn === 'function' ? fn : () => false;
+      },
+      syncWakeLock,
+      isActive: () => Boolean(sentinel)
+    };
+  })();
+
+  /* ==========================================================================
    * 3.5 高精度離線節拍器引擎（MetronomeEngine）
    *     採用 Web Audio API Lookahead 排程，支援 BPM、拍號、音符細分、切分與互動拍點
+   *     並針對 iPadOS / Safari 鎖屏喚醒後 AudioContext interrupted 與時鐘飄移完整防護
    * ========================================================================== */
   const MetronomeEngine = (() => {
     let audioCtx = null;
     let isPlaying = false;
     let schedulerTimer = null;
+    let recoveryCheckTimer = null;
     let nextBeatTime = 0;
     let currentBeatIndex = 0;
     const visualTimers = new Set();
     let onVisualBeatCb = null;
     let onPlayStateChangeCb = null;
+    let onInterruptCb = null;
     let tapTimestamps = [];
 
     const LOOKAHEAD_MS = 25;
     const SCHEDULE_AHEAD_SEC = 0.12;
 
-    function ensureAudioContext() {
+    function clearVisualTimers() {
+      visualTimers.forEach((id) => clearTimeout(id));
+      visualTimers.clear();
+    }
+
+    // 播放 1 sample 靜音緩衝，可靠喚醒 iOS / iPadOS WebKit 音訊硬體通道
+    function playSilentUnlockBuffer(ctx) {
+      if (!ctx || ctx.state === 'closed') return;
+      try {
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (_err) {
+        // 靜默忽略
+      }
+    }
+
+    function bindAudioStateListener(ctx) {
+      ctx.onstatechange = () => {
+        if (ctx !== audioCtx) return;
+        if (isPlaying && ctx.state === 'running') {
+          if (nextBeatTime < ctx.currentTime - 0.5) {
+            nextBeatTime = ctx.currentTime + 0.05;
+          }
+        }
+      };
+    }
+
+    function createFreshAudioContext() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
-      if (!audioCtx) {
-        audioCtx = new AudioCtx();
+      if (audioCtx && audioCtx.state !== 'closed') {
+        try {
+          audioCtx.close();
+        } catch (_err) {
+          // 忽略關閉例外
+        }
       }
-      if (audioCtx.state === 'suspended') {
+      audioCtx = new AudioCtx();
+      bindAudioStateListener(audioCtx);
+      return audioCtx;
+    }
+
+    function ensureAudioContext(fromUserGesture = false) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      // iPadOS 鎖屏喚醒後 AudioContext 常卡死在蘋果專有 'interrupted' 狀態，
+      // 於使用者手動點擊當下直接重建新 AudioContext 最能確保立即可發聲
+      if (
+        !audioCtx ||
+        audioCtx.state === 'closed' ||
+        (fromUserGesture && audioCtx.state === 'interrupted')
+      ) {
+        createFreshAudioContext();
+      }
+
+      if (audioCtx.state !== 'running') {
         audioCtx.resume().catch(() => {});
+      }
+
+      if (fromUserGesture) {
+        playSilentUnlockBuffer(audioCtx);
       }
       return audioCtx;
     }
 
+    function unlockFromGesture() {
+      ensureAudioContext(true);
+    }
+
     // 合成清脆木魚／機械節拍音色（純 Web Audio，完全離線）
     function playTone(time, kind) {
-      if (!audioCtx) return;
+      if (!audioCtx || audioCtx.state === 'closed') return;
 
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -1158,6 +1400,28 @@
 
       osc.start(time);
       osc.stop(time + duration + 0.01);
+    }
+
+    // Multi Timer 到點溫和提示音（C5 → E5 → G5 柔和分解和弦鐘聲）
+    function playTimerDoneChime() {
+      const ctx = ensureAudioContext(false);
+      if (!ctx || ctx.state !== 'running') return;
+      const baseTime = ctx.currentTime + 0.02;
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        const t = baseTime + idx * 0.13;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.28, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.58);
+      });
     }
 
     // 計算單一拍內的所有音符與切分時間偏移（相對於該拍起始點 0..1 比例）
@@ -1248,20 +1512,73 @@
 
     function scheduler() {
       if (!isPlaying || !audioCtx) return;
+      // 音訊上下文若被系統暫停或中斷，不排入過期音符，避免累積爆音或卡死
+      if (audioCtx.state !== 'running') return;
+
+      const now = audioCtx.currentTime;
+      // 鎖屏／切回前景後的時鐘飄移保護：若落後超過 0.5 秒直接對齊當前時間
+      if (nextBeatTime < now - 0.5) {
+        nextBeatTime = now + 0.05;
+      }
+
       const metroState = StateStore.getState().metronome;
       const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
       const beatDuration = 60 / metroState.bpm;
 
-      while (nextBeatTime < audioCtx.currentTime + SCHEDULE_AHEAD_SEC) {
+      let guardCount = 0;
+      while (nextBeatTime < now + SCHEDULE_AHEAD_SEC && guardCount < 8) {
         const safeBeat = currentBeatIndex % totalBeats;
         scheduleBeat(safeBeat, nextBeatTime, metroState);
         nextBeatTime += beatDuration;
         currentBeatIndex = (safeBeat + 1) % totalBeats;
+        guardCount += 1;
       }
     }
 
+    function handleForegroundReturn() {
+      if (!isPlaying || !audioCtx) return;
+      clearVisualTimers();
+
+      if (recoveryCheckTimer) {
+        clearTimeout(recoveryCheckTimer);
+        recoveryCheckTimer = null;
+      }
+
+      if (audioCtx.state !== 'running') {
+        audioCtx.resume().catch(() => {});
+      }
+
+      recoveryCheckTimer = setTimeout(() => {
+        recoveryCheckTimer = null;
+        if (!isPlaying) return;
+        if (audioCtx && audioCtx.state === 'running') {
+          nextBeatTime = audioCtx.currentTime + 0.05;
+          scheduler();
+        } else {
+          // iPadOS 鎖屏後若系統禁止非手勢恢復音訊，主動乾淨停止並提示使用者，避免假播放卡死
+          stop();
+          if (typeof onInterruptCb === 'function') {
+            onInterruptCb('螢幕喚醒後系統已暫停音訊，請再點一次 ▶ 繼續節拍');
+          }
+        }
+      }, 280);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        clearVisualTimers();
+        if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
+      } else if (document.visibilityState === 'visible') {
+        handleForegroundReturn();
+      }
+    });
+
+    window.addEventListener('pageshow', () => {
+      handleForegroundReturn();
+    });
+
     function start() {
-      const ctx = ensureAudioContext();
+      const ctx = ensureAudioContext(true);
       if (!ctx) {
         return { ok: false, reason: '此瀏覽器不支援 Web Audio 節拍器' };
       }
@@ -1273,19 +1590,34 @@
       scheduler();
       schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
 
+      // 啟動後確認 iOS 音訊已進入 running（避免第一次點擊時仍在非同步 resume 中漏排第一拍）
+      setTimeout(() => {
+        if (!isPlaying || !audioCtx) return;
+        if (audioCtx.state !== 'running') {
+          audioCtx.resume().catch(() => {});
+        } else if (nextBeatTime < audioCtx.currentTime - 0.3) {
+          nextBeatTime = audioCtx.currentTime + 0.04;
+        }
+      }, 180);
+
+      WakeLockManager.syncWakeLock();
       if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(true);
       return { ok: true };
     }
 
     function stop() {
+      if (recoveryCheckTimer) {
+        clearTimeout(recoveryCheckTimer);
+        recoveryCheckTimer = null;
+      }
       if (!isPlaying) return;
       isPlaying = false;
       if (schedulerTimer) {
         clearInterval(schedulerTimer);
         schedulerTimer = null;
       }
-      visualTimers.forEach((id) => clearTimeout(id));
-      visualTimers.clear();
+      clearVisualTimers();
+      WakeLockManager.syncWakeLock();
       if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
       if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(false);
     }
@@ -1300,7 +1632,7 @@
     }
 
     function tapTempo() {
-      ensureAudioContext();
+      ensureAudioContext(true);
       const now = performance.now();
       if (tapTimestamps.length > 0 && now - tapTimestamps[tapTimestamps.length - 1] > 2400) {
         tapTimestamps = [];
@@ -1325,15 +1657,307 @@
       stop,
       toggle,
       tapTempo,
+      unlockFromGesture,
+      playTimerDoneChime,
       isPlaying: () => isPlaying,
       onVisualBeat: (fn) => {
         onVisualBeatCb = fn;
       },
       onPlayStateChange: (fn) => {
         onPlayStateChangeCb = fn;
+      },
+      onInterrupt: (fn) => {
+        onInterruptCb = fn;
       }
     };
   })();
+
+  /* ==========================================================================
+   * 3.6 多組練習計時器引擎（MultiTimerEngine）
+   *     以 Date.now() 絕對到期時間戳計算倒數（鎖屏不漂移），支援多組並行與循序連播
+   * ========================================================================== */
+  const MultiTimerEngine = (() => {
+    const runningEnds = new Map(); // timerId -> endTimestampMs
+    let sequentialActiveId = null;
+    let tickInterval = null;
+    const tickListeners = new Set();
+    const eventListeners = new Set();
+
+    function emitTick() {
+      tickListeners.forEach((fn) => fn());
+    }
+
+    function emitEvent(evt) {
+      eventListeners.forEach((fn) => fn(evt));
+    }
+
+    function ensureTickLoop() {
+      if (runningEnds.size > 0 && !tickInterval) {
+        tickInterval = setInterval(handleTick, 250);
+      } else if (runningEnds.size === 0 && tickInterval) {
+        clearInterval(tickInterval);
+        tickInterval = null;
+      }
+      WakeLockManager.syncWakeLock();
+    }
+
+    function findItem(id) {
+      return StateStore.getState().timers.items.find((item) => item.id === id) || null;
+    }
+
+    function getRemainingSec(itemOrId) {
+      const item = typeof itemOrId === 'string' ? findItem(itemOrId) : itemOrId;
+      if (!item) return 0;
+      if (runningEnds.has(item.id)) {
+        const diffMs = runningEnds.get(item.id) - Date.now();
+        return Math.max(0, Math.ceil(diffMs / 1000));
+      }
+      return item.remainingSec;
+    }
+
+    function isRunning(id) {
+      return runningEnds.has(id);
+    }
+
+    function hasRunning() {
+      return runningEnds.size > 0;
+    }
+
+    function isSequential() {
+      return sequentialActiveId !== null && runningEnds.has(sequentialActiveId);
+    }
+
+    function getPrimaryRunningItem() {
+      const items = StateStore.getState().timers.items;
+      if (sequentialActiveId && runningEnds.has(sequentialActiveId)) {
+        const seqItem = items.find((t) => t.id === sequentialActiveId);
+        if (seqItem) return seqItem;
+      }
+      for (const item of items) {
+        if (runningEnds.has(item.id)) return item;
+      }
+      return null;
+    }
+
+    function startTimer(id, options = {}) {
+      const { asSequential = false } = options;
+      const item = findItem(id);
+      if (!item) return false;
+
+      MetronomeEngine.unlockFromGesture();
+
+      if (!asSequential) {
+        sequentialActiveId = null;
+      }
+
+      const startSec = item.remainingSec > 0 ? item.remainingSec : item.durationSec;
+      runningEnds.set(id, Date.now() + startSec * 1000);
+      ensureTickLoop();
+      emitTick();
+      return true;
+    }
+
+    function pauseTimer(id, options = {}) {
+      const { silent = false } = options;
+      if (!runningEnds.has(id)) return false;
+
+      const rem = getRemainingSec(id);
+      runningEnds.delete(id);
+      if (sequentialActiveId === id) {
+        sequentialActiveId = null;
+      }
+
+      StateStore.update(
+        (s) => {
+          const target = s.timers.items.find((t) => t.id === id);
+          if (target) {
+            target.remainingSec = rem > 0 ? rem : target.durationSec;
+          }
+        },
+        { touchTimestamp: false }
+      );
+
+      ensureTickLoop();
+      if (!silent) emitTick();
+      return true;
+    }
+
+    function toggleTimer(id) {
+      if (runningEnds.has(id)) {
+        pauseTimer(id);
+        return false;
+      }
+      startTimer(id);
+      return true;
+    }
+
+    function resetTimer(id) {
+      runningEnds.delete(id);
+      if (sequentialActiveId === id) {
+        sequentialActiveId = null;
+      }
+      StateStore.update(
+        (s) => {
+          const target = s.timers.items.find((t) => t.id === id);
+          if (target) {
+            target.remainingSec = target.durationSec;
+          }
+        },
+        { touchTimestamp: false }
+      );
+      ensureTickLoop();
+      emitTick();
+    }
+
+    function resetAll() {
+      runningEnds.clear();
+      sequentialActiveId = null;
+      StateStore.update(
+        (s) => {
+          s.timers.items.forEach((t) => {
+            t.remainingSec = t.durationSec;
+          });
+        },
+        { touchTimestamp: false }
+      );
+      ensureTickLoop();
+      emitTick();
+    }
+
+    function stopAllSilent() {
+      runningEnds.clear();
+      sequentialActiveId = null;
+      ensureTickLoop();
+    }
+
+    function handleTimerDeleted(id) {
+      runningEnds.delete(id);
+      if (sequentialActiveId === id) {
+        sequentialActiveId = null;
+      }
+      ensureTickLoop();
+      emitTick();
+    }
+
+    function toggleSequence() {
+      if (isSequential()) {
+        pauseTimer(sequentialActiveId);
+        return false;
+      }
+
+      const items = StateStore.getState().timers.items;
+      if (items.length === 0) {
+        emitEvent({ type: 'empty' });
+        return false;
+      }
+
+      MetronomeEngine.unlockFromGesture();
+
+      // 先暫停其他獨立執行中的計時器，確保循序課表單線程進行
+      Array.from(runningEnds.keys()).forEach((runningId) => {
+        pauseTimer(runningId, { silent: true });
+      });
+
+      const resumeCandidate = items.find(
+        (t) => t.remainingSec > 0 && t.remainingSec < t.durationSec
+      );
+      const firstTarget = resumeCandidate || items[0];
+
+      sequentialActiveId = firstTarget.id;
+      emitEvent({ type: 'sequence-start', item: firstTarget });
+      startTimer(firstTarget.id, { asSequential: true });
+      return true;
+    }
+
+    function handleTick() {
+      if (runningEnds.size === 0) {
+        ensureTickLoop();
+        return;
+      }
+
+      const now = Date.now();
+      const finishedIds = [];
+
+      runningEnds.forEach((endMs, id) => {
+        if (now >= endMs) {
+          finishedIds.push(id);
+        }
+      });
+
+      if (finishedIds.length > 0) {
+        const itemsSnapshot = StateStore.getState().timers.items;
+
+        finishedIds.forEach((id) => {
+          runningEnds.delete(id);
+          const itemIdx = itemsSnapshot.findIndex((t) => t.id === id);
+          const finishedItem = itemIdx >= 0 ? { ...itemsSnapshot[itemIdx] } : null;
+
+          StateStore.update((s) => {
+            const target = s.timers.items.find((t) => t.id === id);
+            if (target) {
+              target.completedCount = (target.completedCount || 0) + 1;
+              target.remainingSec = target.durationSec;
+            }
+          });
+
+          MetronomeEngine.playTimerDoneChime();
+          if (finishedItem) {
+            emitEvent({ type: 'completed', item: finishedItem });
+          }
+
+          if (sequentialActiveId === id) {
+            const latestItems = StateStore.getState().timers.items;
+            const nextItem = itemIdx >= 0 ? latestItems[itemIdx + 1] : null;
+            if (nextItem) {
+              sequentialActiveId = nextItem.id;
+              emitEvent({ type: 'sequence-next', item: nextItem });
+              startTimer(nextItem.id, { asSequential: true });
+            } else {
+              sequentialActiveId = null;
+              emitEvent({ type: 'sequence-finished' });
+            }
+          }
+        });
+
+        ensureTickLoop();
+      }
+
+      emitTick();
+    }
+
+    // 螢幕喚醒或切回分頁時立即同步實際經過時間
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && runningEnds.size > 0) {
+        handleTick();
+      }
+    });
+
+    return {
+      startTimer,
+      pauseTimer,
+      toggleTimer,
+      resetTimer,
+      resetAll,
+      stopAllSilent,
+      handleTimerDeleted,
+      toggleSequence,
+      getRemainingSec,
+      isRunning,
+      hasRunning,
+      isSequential,
+      getPrimaryRunningItem,
+      subscribeTick: (fn) => {
+        tickListeners.add(fn);
+        return () => tickListeners.delete(fn);
+      },
+      subscribeEvent: (fn) => {
+        eventListeners.add(fn);
+        return () => eventListeners.delete(fn);
+      }
+    };
+  })();
+
+  WakeLockManager.setCondition(() => MetronomeEngine.isPlaying() || MultiTimerEngine.hasRunning());
 
   /* ==========================================================================
    * 4. 輸入控制模組（inputModule）
@@ -1453,8 +2077,73 @@
           break;
         case 'TOGGLE_VOICING_DRAWER':
           StateStore.update((s) => {
-            s.voicing.drawerOpen =
-              typeof payload === 'boolean' ? payload : !s.voicing.drawerOpen;
+            const nextOpen = typeof payload === 'boolean' ? payload : !s.voicing.drawerOpen;
+            s.voicing.drawerOpen = nextOpen;
+            if (nextOpen) s.timers.drawerOpen = false;
+          });
+          break;
+        case 'TOGGLE_TIMER_DRAWER':
+          StateStore.update((s) => {
+            const nextOpen = typeof payload === 'boolean' ? payload : !s.timers.drawerOpen;
+            s.timers.drawerOpen = nextOpen;
+            if (nextOpen) s.voicing.drawerOpen = false;
+          });
+          break;
+        case 'ADD_TIMER':
+          StateStore.update((s) => {
+            if (!payload || typeof payload !== 'object') return;
+            const name = String(payload.name || '').trim().slice(0, 40) || '自訂練習';
+            const durationSec = Math.max(5, Math.min(10800, Math.round(Number(payload.durationSec) || 300)));
+            const newItem = {
+              id: `timer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name,
+              durationSec,
+              remainingSec: durationSec,
+              completedCount: 0,
+              preset: sanitizeTimerPreset(payload.preset)
+            };
+            s.timers.items.push(newItem);
+          });
+          break;
+        case 'UPDATE_TIMER':
+          StateStore.update((s) => {
+            if (!payload || !payload.id) return;
+            const target = s.timers.items.find((t) => t.id === payload.id);
+            if (!target) return;
+            const nextName = String(payload.name || '').trim().slice(0, 40) || target.name;
+            const nextDur = Math.max(5, Math.min(10800, Math.round(Number(payload.durationSec) || target.durationSec)));
+            const durChanged = nextDur !== target.durationSec;
+            target.name = nextName;
+            target.durationSec = nextDur;
+            if (durChanged || target.remainingSec > nextDur) {
+              target.remainingSec = nextDur;
+            }
+            if ('preset' in payload) {
+              target.preset = sanitizeTimerPreset(payload.preset);
+            }
+          });
+          break;
+        case 'DELETE_TIMER':
+          MultiTimerEngine.handleTimerDeleted(payload);
+          StateStore.update((s) => {
+            s.timers.items = s.timers.items.filter((t) => t.id !== payload);
+          });
+          break;
+        case 'APPLY_TIMER_PRESET':
+          StateStore.update((s) => {
+            const preset = sanitizeTimerPreset(payload?.preset);
+            if (preset) {
+              s.chord.rootPc = preset.rootPc;
+              s.chord.triadType = preset.triadType;
+              s.filters.stringSet = preset.stringSet;
+              s.filters.inversion = preset.inversion;
+              s.metronome.bpm = preset.bpm;
+              s.display.showCircleOfFifths = preset.showCircleOfFifths;
+              s.voicing.stepIndex = 0;
+            }
+            if (payload?.switchToFretboard) {
+              s.ui.activeTab = 'view-fretboard';
+            }
           });
           break;
         case 'TOGGLE_TRAVERSAL':
@@ -2529,6 +3218,34 @@
   const elBtnVoicingAutoplay = document.getElementById('btn-voicing-autoplay');
   const elVoicingStepLabel = document.getElementById('voicing-step-label');
 
+  // Multi Timer（提案 1 課表分頁＋提案 3 底部快速展開列＋新增／編輯彈窗）DOM 參照
+  const elTimerBottomDrawer = document.getElementById('timer-bottom-drawer');
+  const elTimerBottomList = document.getElementById('timer-bottom-list');
+  const elBtnToggleTimerDrawer = document.getElementById('btn-toggle-timer-drawer');
+  const elTimerDrawerBtnText = document.getElementById('timer-drawer-btn-text');
+  const elTimerDrawerChevron = document.getElementById('timer-drawer-chevron');
+  const elBtnTimerSeqDrawer = document.getElementById('btn-timer-seq-drawer');
+  const elBtnTimerManageJump = document.getElementById('btn-timer-manage-jump');
+
+  const elTimerPageSummary = document.getElementById('timer-page-summary');
+  const elBtnTimerSeqPage = document.getElementById('btn-timer-seq-page');
+  const elBtnTimerResetAll = document.getElementById('btn-timer-reset-all');
+  const elBtnTimerAdd = document.getElementById('btn-timer-add');
+  const elTimerCardsGrid = document.getElementById('timer-cards-grid');
+
+  const elTimerModal = document.getElementById('timer-modal');
+  const elTimerModalTitle = document.getElementById('timer-modal-title');
+  const elBtnTimerModalClose = document.getElementById('btn-timer-modal-close');
+  const elTimerModalForm = document.getElementById('timer-modal-form');
+  const elTimerEditId = document.getElementById('timer-edit-id');
+  const elInputTimerName = document.getElementById('input-timer-name');
+  const elInputTimerMin = document.getElementById('input-timer-min');
+  const elInputTimerSec = document.getElementById('input-timer-sec');
+  const elToggleTimerCapturePreset = document.getElementById('toggle-timer-capture-preset');
+  const elTimerCaptureLabel = document.getElementById('timer-capture-label');
+  const elBtnTimerModalCancel = document.getElementById('btn-timer-modal-cancel');
+  const timerQuickDurButtons = Array.from(document.querySelectorAll('.btn-quick-dur'));
+
   const elChordTitle = document.getElementById('chord-title');
   const elChordTypeZh = document.getElementById('chord-type-zh');
   const elChordFormula = document.getElementById('chord-formula');
@@ -2668,6 +3385,385 @@
     });
 
     updateMetronomePlayUi(MetronomeEngine.isPlaying());
+  }
+
+  function formatTimerClock(totalSec) {
+    const safe = Math.max(0, Math.floor(Number(totalSec) || 0));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+  }
+
+  function buildCurrentPresetSnapshot(state) {
+    return {
+      rootPc: state.chord.rootPc,
+      triadType: state.chord.triadType,
+      stringSet: state.filters.stringSet,
+      inversion: state.filters.inversion,
+      bpm: state.metronome.bpm,
+      showCircleOfFifths: Boolean(state.display.showCircleOfFifths)
+    };
+  }
+
+  function describeTimerPreset(preset) {
+    if (!preset) return '';
+    const triad = MusicTheory.buildTriad(preset.rootPc, preset.triadType, 'auto');
+    const setLabel =
+      preset.stringSet === 'all'
+        ? '全弦'
+        : MusicTheory.STRING_SETS[preset.stringSet]?.label || preset.stringSet;
+    const cofTag = preset.showCircleOfFifths ? ' · 五度圈' : '';
+    return `${triad.shortSymbol} · ${setLabel} · ${preset.bpm} BPM${cofTag}`;
+  }
+
+  function openTimerModal(editItem = null) {
+    if (!elTimerModal) return;
+    const state = StateStore.getState();
+    const currentSnapshotDesc = describeTimerPreset(buildCurrentPresetSnapshot(state));
+
+    if (editItem) {
+      elTimerModalTitle.textContent = '編輯練習計時器';
+      elTimerEditId.value = editItem.id;
+      elInputTimerName.value = editItem.name;
+      elInputTimerMin.value = String(Math.floor(editItem.durationSec / 60));
+      elInputTimerSec.value = String(editItem.durationSec % 60);
+      elToggleTimerCapturePreset.checked = Boolean(editItem.preset);
+      elTimerCaptureLabel.textContent = editItem.preset
+        ? `保留／更新指板快照（目前指板：${currentSnapshotDesc}）`
+        : `綁定目前指板快照（${currentSnapshotDesc}）`;
+    } else {
+      elTimerModalTitle.textContent = '新增練習計時器';
+      elTimerEditId.value = '';
+      elInputTimerName.value = '';
+      elInputTimerMin.value = '5';
+      elInputTimerSec.value = '0';
+      elToggleTimerCapturePreset.checked = true;
+      elTimerCaptureLabel.textContent = `綁定目前指板與節拍器快照（${currentSnapshotDesc}）`;
+    }
+
+    elTimerModal.hidden = false;
+    setTimeout(() => elInputTimerName?.focus(), 30);
+  }
+
+  function closeTimerModal() {
+    if (!elTimerModal) return;
+    elTimerModal.hidden = true;
+  }
+
+  function updateTimerLiveDisplays() {
+    const state = StateStore.getState();
+    const items = state.timers.items;
+    const isSeq = MultiTimerEngine.isSequential();
+    const runningItems = items.filter((item) => MultiTimerEngine.isRunning(item.id));
+    const primaryRunning = MultiTimerEngine.getPrimaryRunningItem();
+
+    // 1. 更新左下角「多組計時」單鍵收納鈕（執行中直接顯示即時倒數）
+    if (elBtnToggleTimerDrawer) {
+      const isOpen = Boolean(state.timers.drawerOpen);
+      elBtnToggleTimerDrawer.classList.toggle('is-open', isOpen);
+      elBtnToggleTimerDrawer.classList.toggle('is-running', runningItems.length > 0);
+      elBtnToggleTimerDrawer.setAttribute('aria-expanded', String(isOpen));
+    }
+    if (elTimerDrawerBtnText) {
+      if (primaryRunning) {
+        const clock = formatTimerClock(MultiTimerEngine.getRemainingSec(primaryRunning));
+        const extra = runningItems.length > 1 ? ` +${runningItems.length - 1}` : '';
+        elTimerDrawerBtnText.textContent = `${clock}${extra}`;
+      } else {
+        elTimerDrawerBtnText.textContent = state.timers.drawerOpen ? '收合計時' : '多組計時';
+      }
+    }
+    if (elTimerDrawerChevron) {
+      elTimerDrawerChevron.textContent = state.timers.drawerOpen ? '▴' : '▾';
+    }
+
+    // 2. 更新循序連播按鈕狀態（課表頁＋底部抽屜同步）
+    if (elBtnTimerSeqPage) {
+      elBtnTimerSeqPage.textContent = isSeq ? '⏹ 停止循序連播' : '▶ 循序連播全部';
+      elBtnTimerSeqPage.setAttribute('aria-pressed', String(isSeq));
+      elBtnTimerSeqPage.classList.toggle('btn-danger', isSeq);
+      elBtnTimerSeqPage.classList.toggle('btn-primary', !isSeq);
+    }
+    if (elBtnTimerSeqDrawer) {
+      elBtnTimerSeqDrawer.textContent = isSeq ? '⏹ 停連播' : '▶ 連播';
+      elBtnTimerSeqDrawer.setAttribute('aria-pressed', String(isSeq));
+      elBtnTimerSeqDrawer.classList.toggle('is-playing', isSeq);
+    }
+
+    // 3. 僅更新各組計時器數字、進度條與按鈕狀態（不觸發指板 SVG 重繪）
+    items.forEach((item) => {
+      const rem = MultiTimerEngine.getRemainingSec(item);
+      const running = MultiTimerEngine.isRunning(item.id);
+      const pct = item.durationSec > 0 ? Math.max(0, Math.min(100, ((item.durationSec - rem) / item.durationSec) * 100)) : 0;
+      const clockText = formatTimerClock(rem);
+
+      document.querySelectorAll(`[data-timer-card="${item.id}"]`).forEach((cardEl) => {
+        cardEl.classList.toggle('is-running', running);
+      });
+      document.querySelectorAll(`[data-timer-clock="${item.id}"]`).forEach((clockEl) => {
+        clockEl.textContent = clockText;
+      });
+      document.querySelectorAll(`[data-timer-progress="${item.id}"]`).forEach((barEl) => {
+        barEl.style.width = `${pct.toFixed(1)}%`;
+      });
+      document.querySelectorAll(`[data-timer-toggle="${item.id}"]`).forEach((btnEl) => {
+        const isCompact = btnEl.dataset.compact === '1';
+        btnEl.textContent = running ? (isCompact ? '⏸' : '⏸ 暫停') : isCompact ? '▶' : '▶ 開始';
+        btnEl.setAttribute('aria-pressed', String(running));
+        btnEl.classList.toggle('btn-primary', !running);
+        btnEl.classList.toggle('btn-secondary', running);
+      });
+    });
+
+    if (elTimerPageSummary) {
+      const totalMin = Math.round(items.reduce((acc, t) => acc + t.durationSec, 0) / 60);
+      const totalDone = items.reduce((acc, t) => acc + (t.completedCount || 0), 0);
+      if (isSeq && primaryRunning) {
+        elTimerPageSummary.textContent = `循序連播中：${primaryRunning.name}（剩餘 ${formatTimerClock(MultiTimerEngine.getRemainingSec(primaryRunning))}）`;
+      } else if (runningItems.length > 0) {
+        elTimerPageSummary.textContent = `目前有 ${runningItems.length} 組計時器倒數中 · 課表總計 ${totalMin} 分鐘 · 累計完成 ${totalDone} 次`;
+      } else {
+        elTimerPageSummary.textContent = `共 ${items.length} 組練習項目（總計約 ${totalMin} 分鐘 · 累計完成 ${totalDone} 次）`;
+      }
+    }
+  }
+
+  function renderMultiTimers(state) {
+    const items = state.timers.items;
+    const isDrawerOpen = Boolean(state.timers.drawerOpen);
+
+    if (elTimerBottomDrawer) {
+      elTimerBottomDrawer.hidden = !isDrawerOpen;
+    }
+
+    // 1. 渲染提案 3：底部快速展開橫向列
+    if (elTimerBottomList) {
+      elTimerBottomList.innerHTML = '';
+      if (items.length === 0) {
+        const emptyHint = document.createElement('div');
+        emptyHint.className = 'bottom-mt-chip';
+        const span = document.createElement('span');
+        span.className = 'bottom-mt-label';
+        span.textContent = '尚未建立練習計時器，請點右側「⚙ 課表」新增';
+        emptyHint.appendChild(span);
+        elTimerBottomList.appendChild(emptyHint);
+      } else {
+        items.forEach((item) => {
+          const running = MultiTimerEngine.isRunning(item.id);
+          const rem = MultiTimerEngine.getRemainingSec(item);
+
+          const chip = document.createElement('div');
+          chip.className = `bottom-mt-chip${running ? ' is-running' : ''}`;
+          chip.dataset.timerCard = item.id;
+
+          const rowTop = document.createElement('div');
+          rowTop.className = 'bottom-mt-row';
+
+          const label = document.createElement('span');
+          label.className = 'bottom-mt-label';
+          label.textContent = item.name;
+          label.title = item.preset ? `${item.name}（${describeTimerPreset(item.preset)}）` : item.name;
+          rowTop.appendChild(label);
+
+          const clock = document.createElement('span');
+          clock.className = 'bottom-mt-clock';
+          clock.dataset.timerClock = item.id;
+          clock.textContent = formatTimerClock(rem);
+          rowTop.appendChild(clock);
+          chip.appendChild(rowTop);
+
+          const controls = document.createElement('div');
+          controls.className = 'bottom-mt-controls';
+
+          const btnToggle = document.createElement('button');
+          btnToggle.type = 'button';
+          btnToggle.className = `btn ${running ? 'btn-secondary' : 'btn-primary'}`;
+          btnToggle.dataset.timerToggle = item.id;
+          btnToggle.dataset.compact = '1';
+          btnToggle.setAttribute('aria-pressed', String(running));
+          btnToggle.setAttribute('aria-label', `${running ? '暫停' : '開始'} ${item.name}`);
+          btnToggle.textContent = running ? '⏸' : '▶';
+          btnToggle.addEventListener('click', () => {
+            MultiTimerEngine.toggleTimer(item.id);
+          });
+          controls.appendChild(btnToggle);
+
+          const btnReset = document.createElement('button');
+          btnReset.type = 'button';
+          btnReset.className = 'btn btn-secondary';
+          btnReset.setAttribute('aria-label', `重設 ${item.name}`);
+          btnReset.textContent = '↺';
+          btnReset.addEventListener('click', () => {
+            MultiTimerEngine.resetTimer(item.id);
+          });
+          controls.appendChild(btnReset);
+
+          if (item.preset) {
+            const btnApply = document.createElement('button');
+            btnApply.type = 'button';
+            btnApply.className = 'btn btn-secondary';
+            btnApply.style.flex = '1 1 auto';
+            btnApply.title = `套用此項指板與節拍快照：${describeTimerPreset(item.preset)}`;
+            btnApply.textContent = '🎯 套用';
+            btnApply.addEventListener('click', () => {
+              selectedCellKey = null;
+              inputModule.dispatchAction('APPLY_TIMER_PRESET', {
+                preset: item.preset,
+                switchToFretboard: false
+              });
+              showToast(`已套用：${describeTimerPreset(item.preset)}`);
+            });
+            controls.appendChild(btnApply);
+          }
+
+          chip.appendChild(controls);
+          elTimerBottomList.appendChild(chip);
+        });
+      }
+    }
+
+    // 2. 渲染提案 1：專屬 Multi Timer 課表管理分頁
+    if (elTimerCardsGrid) {
+      elTimerCardsGrid.innerHTML = '';
+      items.forEach((item) => {
+        const running = MultiTimerEngine.isRunning(item.id);
+        const rem = MultiTimerEngine.getRemainingSec(item);
+        const pct =
+          item.durationSec > 0
+            ? Math.max(0, Math.min(100, ((item.durationSec - rem) / item.durationSec) * 100))
+            : 0;
+
+        const card = document.createElement('article');
+        card.className = `mt-card${running ? ' is-running' : ''}`;
+        card.dataset.timerCard = item.id;
+
+        const head = document.createElement('div');
+        head.className = 'mt-card-head';
+
+        const titleWrap = document.createElement('div');
+        const h3 = document.createElement('h3');
+        h3.className = 'mt-card-name';
+        h3.textContent = item.name;
+        titleWrap.appendChild(h3);
+
+        if (item.preset) {
+          const presetPill = document.createElement('span');
+          presetPill.className = 'mt-card-preset';
+          presetPill.textContent = `🎸 ${describeTimerPreset(item.preset)}`;
+          titleWrap.appendChild(presetPill);
+        }
+        head.appendChild(titleWrap);
+
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = item.completedCount > 0 ? `完成 ${item.completedCount} 次` : formatTimerClock(item.durationSec);
+        head.appendChild(badge);
+        card.appendChild(head);
+
+        const timeDisplay = document.createElement('div');
+        timeDisplay.className = 'mt-time-display';
+        timeDisplay.dataset.timerClock = item.id;
+        timeDisplay.textContent = formatTimerClock(rem);
+        card.appendChild(timeDisplay);
+
+        const track = document.createElement('div');
+        track.className = 'mt-progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'mt-progress-fill';
+        fill.dataset.timerProgress = item.id;
+        fill.style.width = `${pct.toFixed(1)}%`;
+        track.appendChild(fill);
+        card.appendChild(track);
+
+        const actions = document.createElement('div');
+        actions.className = 'mt-card-actions';
+
+        const primaryRow = document.createElement('div');
+        primaryRow.className = `mt-card-actions-primary${item.preset ? '' : ' is-single'}`;
+
+        const btnToggle = document.createElement('button');
+        btnToggle.type = 'button';
+        btnToggle.className = `btn ${running ? 'btn-secondary' : 'btn-primary'}`;
+        btnToggle.dataset.timerToggle = item.id;
+        btnToggle.setAttribute('aria-pressed', String(running));
+        btnToggle.textContent = running ? '⏸ 暫停' : '▶ 開始';
+        btnToggle.addEventListener('click', () => {
+          MultiTimerEngine.toggleTimer(item.id);
+        });
+        primaryRow.appendChild(btnToggle);
+
+        if (item.preset) {
+          const btnPractice = document.createElement('button');
+          btnPractice.type = 'button';
+          btnPractice.className = 'btn btn-secondary';
+          btnPractice.textContent = '🎸 套用去練';
+          btnPractice.addEventListener('click', () => {
+            selectedCellKey = null;
+            inputModule.dispatchAction('APPLY_TIMER_PRESET', {
+              preset: item.preset,
+              switchToFretboard: true
+            });
+            showToast(`已套用「${item.name}」設定並切換至指板`);
+          });
+          primaryRow.appendChild(btnPractice);
+        }
+        actions.appendChild(primaryRow);
+
+        const secondaryRow = document.createElement('div');
+        secondaryRow.className = 'mt-card-actions-secondary';
+
+        const btnReset = document.createElement('button');
+        btnReset.type = 'button';
+        btnReset.className = 'btn btn-secondary';
+        btnReset.setAttribute('aria-label', `重設 ${item.name}`);
+        btnReset.textContent = '↺ 重設';
+        btnReset.addEventListener('click', () => {
+          MultiTimerEngine.resetTimer(item.id);
+        });
+        secondaryRow.appendChild(btnReset);
+
+        const btnEdit = document.createElement('button');
+        btnEdit.type = 'button';
+        btnEdit.className = 'btn btn-secondary';
+        btnEdit.setAttribute('aria-label', `編輯 ${item.name}`);
+        btnEdit.textContent = '✎ 編輯';
+        btnEdit.addEventListener('click', () => {
+          openTimerModal(item);
+        });
+        secondaryRow.appendChild(btnEdit);
+
+        const btnDel = document.createElement('button');
+        btnDel.type = 'button';
+        btnDel.className = 'btn btn-danger';
+        btnDel.setAttribute('aria-label', `刪除 ${item.name}`);
+        btnDel.textContent = '✕ 刪除';
+        btnDel.addEventListener('click', () => {
+          if (!confirm(`確定要刪除「${item.name}」計時器嗎？`)) return;
+          inputModule.dispatchAction('DELETE_TIMER', item.id);
+          showToast(`已刪除「${item.name}」`);
+        });
+        secondaryRow.appendChild(btnDel);
+
+        actions.appendChild(secondaryRow);
+        card.appendChild(actions);
+        elTimerCardsGrid.appendChild(card);
+      });
+
+      // 末尾加上「＋ 新增自訂練習計時器」互動卡片
+      const addCard = document.createElement('button');
+      addCard.type = 'button';
+      addCard.className = 'mt-card mt-add-card';
+      addCard.innerHTML =
+        '<span style="font-size:28px;line-height:1;">＋</span>' +
+        '<strong style="font-size:15px;">新增自訂練習計時器</strong>' +
+        '<span style="font-size:12.5px;color:var(--text-muted);">可綁定目前指板弦組、和弦與 BPM 快照</span>';
+      addCard.addEventListener('click', () => openTimerModal(null));
+      elTimerCardsGrid.appendChild(addCard);
+    }
+
+    updateTimerLiveDisplays();
   }
 
   function showToast(message) {
@@ -2953,6 +4049,7 @@
     });
 
     renderMetronomeUi(state.metronome);
+    renderMultiTimers(state);
 
     typeButtons.forEach((btn) => {
       const active = btn.dataset.type === state.chord.triadType;
@@ -3201,6 +4298,7 @@
           return;
         }
         stopAutoplay(true);
+        MultiTimerEngine.stopAllSilent();
         selectedCellKey = null;
         StateStore.replaceState(parsed);
         showToast('已成功還原 JSON 備份設定');
@@ -3479,7 +4577,9 @@
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (elRootPopover && !elRootPopover.hidden) {
+        if (elTimerModal && !elTimerModal.hidden) {
+          closeTimerModal();
+        } else if (elRootPopover && !elRootPopover.hidden) {
           setRootPopoverOpen(false);
         } else if (StateStore.getState().display.focusMode) {
           inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
@@ -3593,6 +4693,103 @@
       inputModule.dispatchAction('TOGGLE_VOICING_DRAWER');
     });
 
+    // Multi Timer 提案 3 底部快速展開列互動
+    elBtnToggleTimerDrawer?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_TIMER_DRAWER');
+    });
+
+    elBtnTimerSeqDrawer?.addEventListener('click', () => {
+      MultiTimerEngine.toggleSequence();
+    });
+
+    elBtnTimerManageJump?.addEventListener('click', () => {
+      stopAutoplay(true);
+      if (StateStore.getState().display.focusMode) {
+        inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+      }
+      inputModule.dispatchAction('SET_ACTIVE_TAB', 'view-timers');
+    });
+
+    // Multi Timer 提案 1 專屬課表分頁與彈窗互動
+    elBtnTimerSeqPage?.addEventListener('click', () => {
+      MultiTimerEngine.toggleSequence();
+    });
+
+    elBtnTimerResetAll?.addEventListener('click', () => {
+      MultiTimerEngine.resetAll();
+      showToast('已重設全部練習計時器');
+    });
+
+    elBtnTimerAdd?.addEventListener('click', () => {
+      openTimerModal(null);
+    });
+
+    elBtnTimerModalClose?.addEventListener('click', closeTimerModal);
+    elBtnTimerModalCancel?.addEventListener('click', closeTimerModal);
+
+    elTimerModal?.addEventListener('click', (e) => {
+      if (e.target === elTimerModal) {
+        closeTimerModal();
+      }
+    });
+
+    timerQuickDurButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sec = Number(btn.dataset.durSec) || 300;
+        elInputTimerMin.value = String(Math.floor(sec / 60));
+        elInputTimerSec.value = String(sec % 60);
+      });
+    });
+
+    elTimerModalForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = String(elInputTimerName.value || '').trim();
+      const mins = Math.max(0, Math.min(180, parseInt(elInputTimerMin.value, 10) || 0));
+      const secs = Math.max(0, Math.min(59, parseInt(elInputTimerSec.value, 10) || 0));
+      const durationSec = mins * 60 + secs;
+
+      if (!name) {
+        showToast('請輸入練習項目名稱');
+        elInputTimerName.focus();
+        return;
+      }
+      if (durationSec < 5) {
+        showToast('計時長度至少需 5 秒以上');
+        elInputTimerSec.focus();
+        return;
+      }
+
+      const editId = elTimerEditId.value.trim();
+      const capturePreset = Boolean(elToggleTimerCapturePreset.checked);
+      const state = StateStore.getState();
+
+      if (editId) {
+        const existing = state.timers.items.find((t) => t.id === editId);
+        // 若原本已有快照且勾選保留，則保留原快照；若原本無快照但勾選綁定，則擷取目前指板狀態
+        const nextPreset = capturePreset
+          ? existing?.preset || buildCurrentPresetSnapshot(state)
+          : null;
+        MultiTimerEngine.pauseTimer(editId, { silent: true });
+        inputModule.dispatchAction('UPDATE_TIMER', {
+          id: editId,
+          name,
+          durationSec,
+          preset: nextPreset
+        });
+        showToast(`已更新「${name}」`);
+      } else {
+        const nextPreset = capturePreset ? buildCurrentPresetSnapshot(state) : null;
+        inputModule.dispatchAction('ADD_TIMER', {
+          name,
+          durationSec,
+          preset: nextPreset
+        });
+        showToast(`已新增「${name}」`);
+      }
+
+      closeTimerModal();
+    });
+
     elNetworkStatus?.addEventListener('click', () => {
       showToast(getDetailedNetworkStatusText());
     });
@@ -3625,10 +4822,11 @@
     });
 
     elBtnReset.addEventListener('click', () => {
-      if (!confirm('確定要將和弦、篩選與節拍器設定重設為預設值嗎？')) {
+      if (!confirm('確定要將和弦、篩選、節拍器與計時器課表重設為預設值嗎？')) {
         return;
       }
       MetronomeEngine.stop();
+      MultiTimerEngine.stopAllSilent();
       stopAutoplay(true);
       selectedCellKey = null;
       StateStore.reset();
@@ -3640,7 +4838,9 @@
     MusicTheory,
     CircleOfFifthsRenderer,
     FretboardRenderer,
+    WakeLockManager,
     MetronomeEngine,
+    MultiTimerEngine,
     StateStore,
     StoragePersistence,
     inputModule,
@@ -3654,6 +4854,39 @@
     CloudSyncAdapter.subscribeStatus(renderSyncUi);
     MetronomeEngine.onVisualBeat(highlightVisualBeatPad);
     MetronomeEngine.onPlayStateChange(updateMetronomePlayUi);
+    MetronomeEngine.onInterrupt((msg) => {
+      if (msg) showToast(msg);
+    });
+
+    MultiTimerEngine.subscribeTick(updateTimerLiveDisplays);
+    MultiTimerEngine.subscribeEvent((evt) => {
+      if (!evt) return;
+      if (evt.type === 'empty') {
+        showToast('尚未建立練習計時器，請先新增項目');
+      } else if (evt.type === 'completed' && evt.item) {
+        showToast(`🎉 練習完成：${evt.item.name}`);
+      } else if (evt.type === 'sequence-start' && evt.item) {
+        if (evt.item.preset) {
+          selectedCellKey = null;
+          inputModule.dispatchAction('APPLY_TIMER_PRESET', {
+            preset: evt.item.preset,
+            switchToFretboard: false
+          });
+        }
+        showToast(`▶ 開始循序連播：${evt.item.name}`);
+      } else if (evt.type === 'sequence-next' && evt.item) {
+        if (evt.item.preset) {
+          selectedCellKey = null;
+          inputModule.dispatchAction('APPLY_TIMER_PRESET', {
+            preset: evt.item.preset,
+            switchToFretboard: false
+          });
+        }
+        showToast(`⏭ 自動切換下一組：${evt.item.name}`);
+      } else if (evt.type === 'sequence-finished') {
+        showToast('🏆 全部循序練習課表已完成！');
+      }
+    });
 
     StateStore.subscribe((nextState, changeMeta) => {
       renderApp(nextState);

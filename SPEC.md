@@ -63,3 +63,22 @@
 
 ### 4.4 狀態記憶連動
 * 上述三項過濾參數（`stringSet`、`fretRange`、`inversion`）皆納入 `AppState` 物件，每次切換即時存入 `localStorage`，確保下次開啟 App 第一眼即恢復上次練習的過濾條件。
+
+---
+
+## 7. Multi Timer 多組練習計時器（課表分頁＋底部快速展開列）
+
+1. **專屬課表管理分頁（`⏱ 練習計時`）**：
+   * 支援自訂新增、編輯、刪除多組練習計時器，並可綁定當下指板與節拍器快照（根音、三和弦種類、弦組、轉位、BPM、五度圈開關），點擊「🎸 套用去練」即可一鍵還原該練習設定並跳回指板。
+   * 支援「多組同時倒數」與「▶ 循序連播全部」：循序連播模式於單一項目倒數歸零時自動播放 Web Audio 柔和完成提示音、累計完成次數，並自動套用下一組課表快照繼續倒數。
+   * 採用 `Date.now()` 絕對到期時間戳計算剩餘秒數，即使裝置休眠或切換分頁也不會時間漂移。
+   * 所有計時器清單與完成次數均納入 `AppState.timers`，支援本機即時儲存、JSON 匯出匯入與 GitHub Secret Gist 跨裝置同步。
+2. **指板底部單鍵收納快速列（`⏱ 多組計時 ▾`）**：
+   * 位於指板卡片左下角「`⇅ 行進控制 ▾`」右側，採互斥展開設計（展開其中一個抽屜時自動收合另一個），一般模式與「清爽放大模式」皆可單手展開操作各組計時器、連播與跳轉課表頁。
+   * 任意計時器執行中時，收合狀態的按鈕直接顯示即時倒數（例如 `⏱ 04:58 ▾`）與醒目綠框，練琴不遮擋指板也能隨時掌握剩餘時間。
+
+## 8. iPadOS 螢幕鎖定與音訊恢復防護（`WakeLockManager` & `MetronomeEngine`）
+
+1. **Screen Wake Lock 自動防休眠**：節拍器播放或任意 Multi Timer 倒數中自動呼叫 `navigator.wakeLock.request('screen')` 防止練琴中途自動黑屏，停止後自動釋放並於切回前景時重新申請。
+2. **iPadOS `interrupted` AudioContext 自動重建**：手動點擊開始或 TAP 時，若偵測到系統將 `AudioContext` 置入蘋果專有 `interrupted` 或 `closed` 狀態，主動關閉並於手勢內重建新 `AudioContext` 搭配 1-sample 靜音緩衝解鎖音訊通道。
+3. **時鐘飄移保護（Drift Catch-up Guard）與前景自動恢復**：`scheduler()` 僅於 `audioCtx.state === 'running'` 時排程，且當 `nextBeatTime` 落後 `audioCtx.currentTime` 超過 0.5 秒時自動對齊目前音訊時間；監聽 `visibilitychange` 與 `pageshow`，喚醒後優先嘗試 `resume()`，若系統限制需重新手勢授權則自動乾淨停止並顯示提示訊息，徹底杜絕「按鈕假播放無聲卡死」問題。

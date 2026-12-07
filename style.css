@@ -1062,6 +1062,380 @@ button:focus-visible {
   color: #ede9fe;
 }
 
+/* 提案 3：Multi Timer 底部單鍵收納按鈕與橫向展開列 */
+.btn-timer-drawer {
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-timer-drawer:hover {
+  background-color: #273549;
+}
+
+.btn-timer-drawer.is-running {
+  background-color: rgba(16, 185, 129, 0.2);
+  border-color: #34d399;
+  color: #d1fae5;
+}
+
+.btn-timer-drawer.is-open {
+  background-color: rgba(16, 185, 129, 0.28);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.timer-bottom-drawer {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 7px 9px;
+  background-color: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  border-radius: var(--radius-sm);
+}
+
+.timer-bottom-drawer[hidden] {
+  display: none !important;
+}
+
+.timer-bottom-list {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+}
+
+.bottom-mt-chip {
+  flex: 1 0 215px;
+  max-width: 310px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.bottom-mt-chip.is-running {
+  border-color: #34d399;
+  background: linear-gradient(150deg, rgba(16, 185, 129, 0.2), rgba(22, 32, 51, 0.96));
+}
+
+.bottom-mt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bottom-mt-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bottom-mt-clock {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.bottom-mt-chip.is-running .bottom-mt-clock {
+  color: #6ee7b7;
+}
+
+.bottom-mt-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.bottom-mt-controls .btn {
+  min-width: 44px;
+  min-height: var(--touch-min);
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.bottom-mt-side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-drawer-side {
+  min-height: var(--touch-min);
+  padding: 0 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.btn-drawer-side.is-playing {
+  background-color: rgba(220, 38, 38, 0.25);
+  border-color: #fca5a5;
+  color: #fecaca;
+}
+
+/* 提案 1：專屬 Multi Timer 課表管理分頁樣式 */
+.timer-page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timer-page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+}
+
+.timer-page-title-group h2 {
+  margin: 0 0 2px;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.timer-page-title-group span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.timer-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.timer-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .timer-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .timer-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mt-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mt-card.is-running {
+  border-color: #34d399;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35), 0 8px 24px rgba(16, 185, 129, 0.12);
+}
+
+.mt-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mt-card-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  word-break: break-word;
+}
+
+.mt-card-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.mt-time-display {
+  font-size: 36px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+.mt-card.is-running .mt-time-display {
+  color: #6ee7b7;
+}
+
+.mt-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--bg-control);
+  overflow: hidden;
+}
+
+.mt-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #38bdf8);
+  transition: width 0.25s linear;
+}
+
+.mt-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mt-card-actions-primary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mt-card-actions-primary.is-single {
+  grid-template-columns: 1fr;
+}
+
+.mt-card-actions-secondary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.mt-card-actions .btn {
+  font-size: 13.5px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.mt-card-actions-secondary .btn {
+  font-size: 12.5px;
+  padding: 0 6px;
+}
+
+.mt-add-card {
+  border: 1.5px dashed var(--border-strong);
+  background-color: rgba(22, 32, 51, 0.52);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-secondary);
+  gap: 6px;
+  min-height: 190px;
+  cursor: pointer;
+}
+
+.mt-add-card:hover {
+  border-color: var(--accent);
+  background-color: rgba(56, 189, 248, 0.08);
+}
+
+/* 新增／編輯計時器彈窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 80;
+}
+
+.modal-backdrop[hidden] {
+  display: none !important;
+}
+
+.modal-card {
+  width: min(480px, 100%);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.modal-time-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.quick-duration-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.btn-quick-dur {
+  font-size: 13px;
+  padding: 0 6px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 .voicing-stepper {
   gap: 6px;
 }
