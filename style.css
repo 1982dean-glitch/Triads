@@ -2400,23 +2400,23 @@ body.is-focus-mode .fretboard-stage.is-standard {
   }
 
   .control-row-voicing .seg-btn {
-    padding: 0 7px;
-    font-size: 12px;
+    padding: 0 6px;
+    font-size: 11.5px;
   }
 
   .control-row-voicing .btn-step {
-    min-width: 36px;
-    padding: 0 8px;
+    min-width: 34px;
+    padding: 0 7px;
   }
 
   .control-row-voicing .step-readout {
-    padding: 0 8px;
-    font-size: 12px;
+    padding: 0 7px;
+    font-size: 11.5px;
   }
 
   .control-row-voicing .btn-autoplay {
-    padding: 0 9px;
-    font-size: 12px;
+    padding: 0 8px;
+    font-size: 11.5px;
   }
 }
 

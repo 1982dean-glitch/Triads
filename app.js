@@ -298,11 +298,129 @@
     }
 
     /**
-     * 依行進方向建立 Close Voicings 練習序列（Up / Down / Up & Down）
+     * 依行進方向建立 Close Voicings 練習序列：
+     * - up / down / up-down：同三條弦橫向爬行（低→高、高→低、低→高→低）
+     * - crossing：Crossing Board（選項 A：同把位區間內垂直跨 4-5-6 ↔ 3-4-5 ↔ 2-3-4 ↔ 1-2-3 弦）
      */
-    function buildTraversalSequence(voicings, direction) {
+    function buildCrossingSequence(voicings, rangeMeta) {
+      const CROSS_ORDER = ['4-5-6', '3-4-5', '2-3-4', '1-2-3'];
+      const bySet = { '4-5-6': [], '3-4-5': [], '2-3-4': [], '1-2-3': [] };
+
+      voicings.forEach((v, idx) => {
+        if (bySet[v.stringSetId]) {
+          bySet[v.stringSetId].push({ v, idx });
+        }
+      });
+
+      const pickNearest = (list, anchorFret, maxDist = Infinity) => {
+        let best = null;
+        let bestDist = Infinity;
+        for (const item of list) {
+          const dist = Math.abs(item.v.avgFret - anchorFret);
+          if (dist <= maxDist && dist < bestDist) {
+            bestDist = dist;
+            best = item;
+          }
+        }
+        return best;
+      };
+
+      const isNarrowBox =
+        rangeMeta &&
+        Number.isFinite(rangeMeta.minFret) &&
+        Number.isFinite(rangeMeta.maxFret) &&
+        rangeMeta.maxFret - rangeMeta.minFret <= 7;
+
+      const columns = [];
+
+      if (isNarrowBox) {
+        const anchorFret = (rangeMeta.minFret + rangeMeta.maxFret) / 2;
+        const col = [];
+        CROSS_ORDER.forEach((setId) => {
+          const hit = pickNearest(bySet[setId], anchorFret);
+          if (hit) col.push(hit);
+        });
+        if (col.length > 0) columns.push(col);
+      } else {
+        // 寬範圍／全指板時，逐把位區間建立垂直跨弦群組（每群組同把位由低音弦跨至高音弦）
+        const anchorSetId =
+          bySet['4-5-6'].length > 0
+            ? '4-5-6'
+            : CROSS_ORDER.find((id) => bySet[id].length > 0);
+
+        if (anchorSetId) {
+          const seenKeys = new Set();
+          bySet[anchorSetId].forEach((baseItem) => {
+            const anchorFret = baseItem.v.avgFret;
+            const col = [];
+            CROSS_ORDER.forEach((setId) => {
+              const hit =
+                setId === anchorSetId
+                  ? baseItem
+                  : pickNearest(bySet[setId], anchorFret, 3.6);
+              if (hit) col.push(hit);
+            });
+            if (col.length > 0) {
+              const key = col.map((c) => c.v.id).join('|');
+              if (!seenKeys.has(key)) {
+                seenKeys.add(key);
+                columns.push(col);
+              }
+            }
+          });
+        }
+      }
+
+      if (columns.length === 0) return [];
+
+      // 單一把位區間：垂直由低弦跨上高弦再折返回低弦（4-5-6 → 3-4-5 → 2-3-4 → 1-2-3 → 2-3-4 → 3-4-5）
+      if (columns.length === 1) {
+        const col = columns[0];
+        const colIds = col.map((c) => c.v.id);
+        const seq = col.map((c) => ({
+          voicingIndex: c.idx,
+          phase: 'cross-up',
+          columnIndex: 0,
+          columnCount: 1,
+          columnVoicingIds: colIds
+        }));
+        for (let i = col.length - 2; i >= 1; i--) {
+          seq.push({
+            voicingIndex: col[i].idx,
+            phase: 'cross-down',
+            columnIndex: 0,
+            columnCount: 1,
+            columnVoicingIds: colIds
+          });
+        }
+        return seq;
+      }
+
+      // 多個把位區間：依序完成每個把位的垂直跨弦（4-5-6 → 3-4-5 → 2-3-4 → 1-2-3）
+      const seq = [];
+      columns.forEach((col, colIdx) => {
+        const colIds = col.map((c) => c.v.id);
+        col.forEach((c) => {
+          seq.push({
+            voicingIndex: c.idx,
+            phase: 'cross-up',
+            columnIndex: colIdx,
+            columnCount: columns.length,
+            columnVoicingIds: colIds
+          });
+        });
+      });
+      return seq;
+    }
+
+    function buildTraversalSequence(voicings, direction, rangeMeta) {
       const n = voicings.length;
       if (n === 0) return [];
+
+      if (direction === 'crossing') {
+        return buildCrossingSequence(voicings, rangeMeta);
+      }
+
       if (n === 1) return [{ voicingIndex: 0, phase: 'up' }];
 
       if (direction === 'up') {
@@ -658,7 +776,7 @@
       voicing: {
         drawerOpen: Boolean(raw.voicing?.drawerOpen),
         traversalEnabled,
-        direction: ['up', 'down', 'up-down'].includes(direction) ? direction : 'up-down',
+        direction: ['up', 'down', 'up-down', 'crossing'].includes(direction) ? direction : 'up-down',
         viewStyle: viewStyle === 'step' ? 'step' : 'all',
         stepIndex: Number.isInteger(stepIndex) && stepIndex >= 0 ? stepIndex : 0,
         autoplayMs: [1500, 2500, 4000].includes(autoplayMs) ? autoplayMs : 2500
@@ -2179,7 +2297,7 @@
           break;
         case 'SET_VOICING_DIRECTION':
           StateStore.update((s) => {
-            if (['up', 'down', 'up-down'].includes(payload)) {
+            if (['up', 'down', 'up-down', 'crossing'].includes(payload)) {
               s.voicing.direction = payload;
               s.voicing.traversalEnabled = true;
               s.voicing.stepIndex = 0;
@@ -2677,6 +2795,8 @@
         displayMode,
         filters,
         voicingState,
+        effectiveStringSet,
+        activeColumnVoicingIds,
         allMatchedVoicings,
         inRangeVoicings,
         activeVoicingId,
@@ -2685,17 +2805,23 @@
         onVoicingTap
       } = options;
 
-      const hasStringSetFilter = filters.stringSet !== 'all';
+      const resolvedStringSet = effectiveStringSet || filters.stringSet;
+      const hasStringSetFilter = resolvedStringSet !== 'all';
       const hasInversionFilter = filters.inversion !== 'all';
       const hasFretRangeBox = filters.minFret > 0 || filters.maxFret < totalFrets;
       const isTraversalMode = Boolean(voicingState.traversalEnabled);
+      const isCrossingMode = isTraversalMode && voicingState.direction === 'crossing';
       const shouldDrawShapeLines = hasStringSetFilter || hasInversionFilter || isTraversalMode;
 
       const activeStringSet = new Set(
         hasStringSetFilter
-          ? (MusicTheory.STRING_SETS[filters.stringSet]?.strings || [1, 2, 3])
+          ? (MusicTheory.STRING_SETS[resolvedStringSet]?.strings || [1, 2, 3])
           : [1, 2, 3, 4, 5, 6]
       );
+      const activeColumnSet =
+        isCrossingMode && Array.isArray(activeColumnVoicingIds)
+          ? new Set(activeColumnVoicingIds)
+          : null;
 
       // 幾何尺寸配置（修長比例，在 1024×768 iPad 橫向一頁內完整呈現指板與行進列）
       const labelColWidth = 54;
@@ -2782,7 +2908,7 @@
 
       // 弦組過濾背景高亮帶
       if (hasStringSetFilter) {
-        const setNums = MusicTheory.STRING_SETS[filters.stringSet].strings;
+        const setNums = MusicTheory.STRING_SETS[resolvedStringSet].strings;
         const minStrY = getStringY(Math.min(...setNums)) - 17;
         const maxStrY = getStringY(Math.max(...setNums)) + 17;
         svg.appendChild(
@@ -2964,14 +3090,17 @@
       if (shouldDrawShapeLines) {
         inRangeVoicings.forEach((shape) => {
           const isFocusedShape = isTraversalMode && shape.id === activeVoicingId;
-          const isShapeHighlighted = !isStepFocus || isFocusedShape;
+          const isInActiveColumn = !activeColumnSet || activeColumnSet.has(shape.id);
+          const isShapeHighlighted = isStepFocus
+            ? isFocusedShape
+            : isInActiveColumn;
 
           shape.notes.forEach((n) => {
             const key = `${n.stringNumber}-${n.fret}`;
             if (isFocusedShape) {
               focusedCellKeys.add(key);
               cellToVoicingMap.set(key, shape);
-            } else if (!cellToVoicingMap.has(key)) {
+            } else if (!cellToVoicingMap.has(key) && isInActiveColumn) {
               cellToVoicingMap.set(key, shape);
             }
             if (isShapeHighlighted) {
@@ -2989,7 +3118,8 @@
         const sortedForDraw = [...allMatchedVoicings].sort((a, b) => {
           const score = (s) => {
             if (isTraversalMode && s.id === activeVoicingId) return 3;
-            if (s.inFretRange && !isStepFocus) return 2;
+            const inCol = !activeColumnSet || activeColumnSet.has(s.id);
+            if (s.inFretRange && !isStepFocus && inCol) return 2;
             return 1;
           };
           return score(a) - score(b);
@@ -2997,7 +3127,8 @@
 
         sortedForDraw.forEach((shape) => {
           const isFocused = isTraversalMode && shape.id === activeVoicingId;
-          const isActiveInView = shape.inFretRange && (!isStepFocus || isFocused);
+          const inCol = !activeColumnSet || activeColumnSet.has(shape.id);
+          const isActiveInView = shape.inFretRange && (!isStepFocus ? inCol : isFocused);
           const pointsStr = shape.notes
             .map((n) => `${getFretCenterX(n.fret).toFixed(1)},${getStringY(n.stringNumber).toFixed(1)}`)
             .join(' ');
@@ -3019,8 +3150,9 @@
           );
         });
 
-        // 頂部把位標籤與方向箭頭（開啟 Up & Down 步進，或單一弦組時清楚顯示指型轉位名稱）
+        // 頂部把位標籤與方向箭頭（同弦組模式顯示各把位標籤；Crossing 跨弦模式僅於當前聚焦指型顯示單一清晰標籤）
         const showAllPills =
+          !isCrossingMode &&
           inRangeVoicings.length > 0 &&
           (hasStringSetFilter || (isTraversalMode && inRangeVoicings.length <= 8));
 
@@ -4128,15 +4260,30 @@
       state.chord.triadType,
       state.display.accidentalPref
     );
+    const isTraversalMode = Boolean(state.voicing.traversalEnabled);
+    const isCrossingMode = isTraversalMode && state.voicing.direction === 'crossing';
+
+    // 同弦組行進（Up / Down / Up & Down）：保留「全部弦」按鈕狀態，但實際行進預設鎖定 1-2-3 弦（或目前所選單一弦組）
+    // Crossing Board 跨弦行進：一律在全部 4 組弦間同把位垂直跨弦
+    const effectiveStringSet = isCrossingMode
+      ? 'all'
+      : isTraversalMode && state.filters.stringSet === 'all'
+        ? '1-2-3'
+        : state.filters.stringSet;
+
     const allMatchedVoicings = MusicTheory.findCloseVoicings(triad, {
-      stringSet: state.filters.stringSet,
+      stringSet: effectiveStringSet,
       inversion: state.filters.inversion,
       totalFrets: state.fretboard.maxFrets,
       minFret: state.filters.minFret,
       maxFret: state.filters.maxFret
     });
     const inRangeVoicings = allMatchedVoicings.filter((v) => v.inFretRange);
-    const sequence = MusicTheory.buildTraversalSequence(inRangeVoicings, state.voicing.direction);
+    const sequence = MusicTheory.buildTraversalSequence(inRangeVoicings, state.voicing.direction, {
+      minFret: state.filters.minFret,
+      maxFret: state.filters.maxFret,
+      totalFrets: state.fretboard.maxFrets
+    });
     const safeStep = sequence.length > 0 ? state.voicing.stepIndex % sequence.length : 0;
     const currentStepEntry = sequence[safeStep] || null;
     const activeVoicing = currentStepEntry
@@ -4145,30 +4292,39 @@
 
     return {
       triad,
+      effectiveStringSet,
+      isCrossingMode,
       allMatchedVoicings,
       inRangeVoicings,
       sequence,
       safeStep,
       currentStepEntry,
-      activeVoicing
+      activeVoicing,
+      activeColumnVoicingIds: currentStepEntry?.columnVoicingIds || null
     };
   }
 
   function stepVoicing(delta) {
     const state = StateStore.getState();
-    const { sequence } = getPracticeContext(state);
-    if (sequence.length === 0) return;
 
-    // 若原本在全指板模式直接點 ◀ / ▶，自動進入單步聚焦模式讓操作立即有感
+    // 若原本在全指板模式直接點 ◀ / ▶，以開啟行進後的有效弦組計算序列並進入單步聚焦模式
     if (!state.voicing.traversalEnabled) {
+      const nextCtx = getPracticeContext({
+        ...state,
+        voicing: { ...state.voicing, traversalEnabled: true }
+      });
+      if (nextCtx.sequence.length === 0) return;
       selectedCellKey = null;
       StateStore.update((s) => {
         s.voicing.traversalEnabled = true;
         s.voicing.viewStyle = 'step';
-        s.voicing.stepIndex = delta < 0 ? sequence.length - 1 : 0;
+        s.voicing.stepIndex = delta < 0 ? nextCtx.sequence.length - 1 : 0;
       });
       return;
     }
+
+    const { sequence } = getPracticeContext(state);
+    if (sequence.length === 0) return;
 
     const nextStep = (state.voicing.stepIndex + delta + sequence.length) % sequence.length;
     selectedCellKey = null;
@@ -4182,7 +4338,10 @@
     }
 
     const state = StateStore.getState();
-    const { sequence } = getPracticeContext(state);
+    const { sequence } = getPracticeContext({
+      ...state,
+      voicing: { ...state.voicing, traversalEnabled: true }
+    });
     if (sequence.length <= 1) {
       showToast('目前條件下把位不足，無法啟動自動步進');
       return;
@@ -4279,12 +4438,15 @@
   function renderApp(state) {
     const {
       triad,
+      effectiveStringSet,
+      isCrossingMode,
       allMatchedVoicings,
       inRangeVoicings,
       sequence,
       safeStep,
       currentStepEntry,
-      activeVoicing
+      activeVoicing,
+      activeColumnVoicingIds
     } = getPracticeContext(state);
 
     const isTraversalMode = Boolean(state.voicing.traversalEnabled);
@@ -4468,9 +4630,20 @@
     });
 
     if (activeVoicing && currentStepEntry) {
-      const phaseIcon = currentStepEntry.phase === 'up' ? '▲ Up' : '▼ Down';
+      let phaseIcon = currentStepEntry.phase === 'up' ? '▲ Up' : '▼ Down';
+      if (isCrossingMode) {
+        const colPrefix =
+          currentStepEntry.columnCount > 1 ? `把位${currentStepEntry.columnIndex + 1} ` : '';
+        phaseIcon =
+          currentStepEntry.phase === 'cross-down'
+            ? `${colPrefix}跨弦↓`
+            : `${colPrefix}跨弦↑`;
+      }
       const fretsText = activeVoicing.notes.map((n) => n.fret).join('-');
-      const setTag = state.filters.stringSet === 'all' ? ` [${activeVoicing.stringSetId}弦]` : '';
+      const setTag =
+        isCrossingMode || state.filters.stringSet === 'all'
+          ? ` [${activeVoicing.stringSetId}弦]`
+          : '';
       elVoicingStepLabel.textContent = isTraversalMode
         ? `${safeStep + 1}/${sequence.length} · ${phaseIcon} · ${activeVoicing.inversion.nameZh}${setTag} (${fretsText})`
         : `共 ${inRangeVoicings.length} 把位 · 按 ▶ 開始步進`;
@@ -4552,27 +4725,35 @@
 
     const setDesc =
       state.filters.stringSet === 'all'
-        ? '全部弦'
+        ? isTraversalMode && !isCrossingMode
+          ? '全部弦（行進鎖定 1-2-3 弦）'
+          : '全部弦'
         : MusicTheory.STRING_SETS[state.filters.stringSet].label;
     const invDesc =
       state.filters.inversion === 'all'
         ? '全部轉位'
         : MusicTheory.INVERSIONS[state.filters.inversion].fullLabel;
     const rangeDesc = `第 ${minFret}–${maxFret} 格`;
-    elFretboardModeHint.textContent =
-      state.filters.stringSet !== 'all' ||
-      state.filters.inversion !== 'all' ||
-      minFret > 0 ||
-      maxFret < totalFrets ||
-      isTraversalMode
-        ? `篩選中：${setDesc} · ${invDesc} · ${rangeDesc}（符合 ${inRangeVoicings.length} 組 Close Voicing，格差 ≤ 5）`
-        : '由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦';
+    if (isCrossingMode) {
+      elFretboardModeHint.textContent = `跨弦行進（Crossing Board）：同把位垂直跨 4-5-6 ↔ 1-2-3 弦 · ${invDesc} · ${rangeDesc}`;
+    } else {
+      elFretboardModeHint.textContent =
+        state.filters.stringSet !== 'all' ||
+        state.filters.inversion !== 'all' ||
+        minFret > 0 ||
+        maxFret < totalFrets ||
+        isTraversalMode
+          ? `篩選中：${setDesc} · ${invDesc} · ${rangeDesc}（符合 ${inRangeVoicings.length} 組 Close Voicing，格差 ≤ 5）`
+          : '由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦';
+    }
 
     const renderMeta = FretboardRenderer.render(elFretboardStage, triad, {
       totalFrets,
       displayMode: state.display.mode,
       filters: state.filters,
       voicingState: state.voicing,
+      effectiveStringSet,
+      activeColumnVoicingIds,
       allMatchedVoicings,
       inRangeVoicings,
       activeVoicingId: activeVoicing ? activeVoicing.id : null,
