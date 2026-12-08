@@ -2586,11 +2586,32 @@
         });
       });
 
+      // 外圈方向盤防滑刻度環（轉動時提供清楚的方向盤旋轉視覺回饋）
+      const rimTicksGroup = createEl('g', { 'pointer-events': 'none', opacity: '0.55' });
+      const tickCount = isCompact ? 12 : 24;
+      for (let t = 0; t < tickCount; t++) {
+        const deg = -90 + (360 / tickCount) * t;
+        const pInner = polarToCartesian(0, 0, outerR + 1, deg);
+        const pOuter = polarToCartesian(0, 0, outerR + (t % 2 === 0 ? 4.5 : 3), deg);
+        rimTicksGroup.appendChild(
+          createEl('line', {
+            x1: pInner.x.toFixed(2),
+            y1: pInner.y.toFixed(2),
+            x2: pOuter.x.toFixed(2),
+            y2: pOuter.y.toFixed(2),
+            stroke: t % 2 === 0 ? '#64748b' : '#334155',
+            'stroke-width': t % 2 === 0 ? 1.4 : 1,
+            'stroke-linecap': 'round'
+          })
+        );
+      }
+      wheelEl.appendChild(rimTicksGroup);
+
       svg.appendChild(translateLayer);
 
-      // 12 點鐘正上方固定指針（清楚標示目前主音永遠對準頂點）
+      // 12 點鐘正上方固定指針（清楚標示目前主音永遠對準 12 點鐘頂點）
       const pointerHalfW = isCompact ? 5.5 : 7.5;
-      const pointerTopY = isCompact ? 2 : 4;
+      const pointerTopY = isCompact ? 1.5 : 3;
       const pointerTipY = isCompact ? 11 : 16;
       svg.appendChild(
         createEl('polygon', {
@@ -2639,6 +2660,9 @@
 
       const view = {
         mode,
+        size,
+        cx,
+        cy,
         svg,
         wheelEl,
         wedgeRefs,
@@ -2648,12 +2672,151 @@
         centerChord,
         centerSub,
         angle: Number.NaN,
+        isDragging: false,
+        suppressNextClick: false,
+        lastCommittedPc: null,
         onSelectRoot: null,
         onCenterClick: null
       };
 
+      const applyAngleImmediate = (deg) => {
+        view.angle = deg;
+        view.wheelEl.style.transform = `rotate(${deg}deg)`;
+        const counterRot = `rotate(${-deg}deg)`;
+        view.uprightEls.forEach((el) => {
+          el.style.transform = counterRot;
+        });
+      };
+
+      const normalizeDeltaDeg = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+
+      // 方向盤式觸控／滑鼠拖曳旋轉：手指按住五度圈直接轉動，即時切換 12 點鐘主音，放手磁吸對齊 30° 刻度
+      let activePointerId = null;
+      let dragStartWheelAngle = 0;
+      let lastPointerAngle = 0;
+      let totalDragDeg = 0;
+      let centerClientX = 0;
+      let centerClientY = 0;
+
+      const getPointerAngle = (e) =>
+        (Math.atan2(e.clientY - centerClientY, e.clientX - centerClientX) * 180) / Math.PI;
+
+      wheelEl.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const rect = svg.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        centerClientX = rect.left + (cx / size) * rect.width;
+        centerClientY = rect.top + (cy / size) * rect.height;
+
+        activePointerId = e.pointerId;
+        dragStartWheelAngle = Number.isFinite(view.angle) ? view.angle : 0;
+        lastPointerAngle = getPointerAngle(e);
+        totalDragDeg = 0;
+        view.isDragging = false;
+        view.suppressNextClick = false;
+        try {
+          wheelEl.setPointerCapture(e.pointerId);
+        } catch (_err) {
+          // 忽略不支援 pointer capture 的情境
+        }
+      });
+
+      wheelEl.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== activePointerId) return;
+        const curAngle = getPointerAngle(e);
+        const stepDeg = normalizeDeltaDeg(curAngle - lastPointerAngle);
+        lastPointerAngle = curAngle;
+        totalDragDeg += stepDeg;
+
+        if (!view.isDragging && Math.abs(totalDragDeg) >= 4.5) {
+          view.isDragging = true;
+          view.suppressNextClick = true;
+          svg.classList.add('is-dragging');
+        }
+
+        if (view.isDragging) {
+          e.preventDefault();
+          const liveAngle = dragStartWheelAngle + totalDragDeg;
+          applyAngleImmediate(liveAngle);
+
+          const snappedIdx = ((-Math.round(liveAngle / 30)) % 12 + 12) % 12;
+          const snappedPc = MusicTheory.CIRCLE_OF_FIFTHS[snappedIdx].pc;
+          if (snappedPc !== view.lastCommittedPc) {
+            view.lastCommittedPc = snappedPc;
+            if (typeof view.onSelectRoot === 'function') {
+              view.onSelectRoot(snappedPc);
+            }
+          }
+        }
+      });
+
+      const finishWheelDrag = (e) => {
+        if (e.pointerId !== activePointerId) return;
+        activePointerId = null;
+        try {
+          wheelEl.releasePointerCapture(e.pointerId);
+        } catch (_err) {
+          // 忽略
+        }
+        if (view.isDragging) {
+          view.isDragging = false;
+          svg.classList.remove('is-dragging');
+          const snappedAngle = Math.round(view.angle / 30) * 30;
+          applyAngleImmediate(snappedAngle);
+          const snappedIdx = ((-Math.round(snappedAngle / 30)) % 12 + 12) % 12;
+          const snappedPc = MusicTheory.CIRCLE_OF_FIFTHS[snappedIdx].pc;
+          if (snappedPc !== view.lastCommittedPc) {
+            view.lastCommittedPc = snappedPc;
+            if (typeof view.onSelectRoot === 'function') {
+              view.onSelectRoot(snappedPc);
+            }
+          }
+          setTimeout(() => {
+            view.suppressNextClick = false;
+          }, 80);
+        }
+      };
+
+      wheelEl.addEventListener('pointerup', finishWheelDrag);
+      wheelEl.addEventListener('pointercancel', finishWheelDrag);
+
+      // iPadOS Safari 保底防捲動：拖曳方向盤期間阻止頁面跟隨滑動
+      svg.addEventListener(
+        'touchmove',
+        (e) => {
+          if (activePointerId !== null) e.preventDefault();
+        },
+        { passive: false }
+      );
+
+      // 額外支援滑鼠滾輪／觸控板微調旋轉方向盤
+      let lastWheelStepTs = 0;
+      svg.addEventListener(
+        'wheel',
+        (e) => {
+          const now = Date.now();
+          if (now - lastWheelStepTs < 110) return;
+          if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+          e.preventDefault();
+          lastWheelStepTs = now;
+          const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+          const step = delta > 0 ? 1 : -1;
+          const curPc =
+            view.lastCommittedPc !== null ? view.lastCommittedPc : MusicTheory.CIRCLE_OF_FIFTHS[0].pc;
+          const nextPc = MusicTheory.stepCircleOfFifths(curPc, step);
+          if (typeof view.onSelectRoot === 'function') {
+            view.onSelectRoot(nextPc);
+          }
+        },
+        { passive: false }
+      );
+
       wedgeRefs.forEach((ref) => {
         const handleSelect = () => {
+          if (view.suppressNextClick) {
+            view.suppressNextClick = false;
+            return;
+          }
           if (typeof view.onSelectRoot === 'function') view.onSelectRoot(ref.entry.pc);
         };
         ref.wedgeGroup.addEventListener('click', handleSelect);
@@ -2683,17 +2846,21 @@
 
       view.onSelectRoot = onSelectRoot;
       view.onCenterClick = options.onCenterClick || null;
+      view.lastCommittedPc = triad.rootPc;
 
       const isCompact = mode === 'compact';
       const activeIdx = MusicTheory.CIRCLE_OF_FIFTHS.findIndex((item) => item.pc === triad.rootPc);
-      const nextAngle = computeNextTurntableAngle(view.angle, activeIdx);
-      view.angle = nextAngle;
 
-      view.wheelEl.style.transform = `rotate(${nextAngle}deg)`;
-      const counterRot = `rotate(${-nextAngle}deg)`;
-      view.uprightEls.forEach((el) => {
-        el.style.transform = counterRot;
-      });
+      // 拖曳旋轉期間讓轉盤 1:1 跟隨手指不強制回彈；放手或點選後平滑旋轉使主音對準 12 點鐘
+      if (!view.isDragging) {
+        const nextAngle = computeNextTurntableAngle(view.angle, activeIdx);
+        view.angle = nextAngle;
+        view.wheelEl.style.transform = `rotate(${nextAngle}deg)`;
+        const counterRot = `rotate(${-nextAngle}deg)`;
+        view.uprightEls.forEach((el) => {
+          el.style.transform = counterRot;
+        });
+      }
 
       view.wedgeRefs.forEach(({ entry, idx, wedgeGroup, outerPath, innerPath, outerText, innerText }) => {
         const isActive = entry.pc === triad.rootPc;
@@ -4342,21 +4509,43 @@
       ...state,
       voicing: { ...state.voicing, traversalEnabled: true }
     });
-    if (sequence.length <= 1) {
-      showToast('目前條件下把位不足，無法啟動自動步進');
+    if (sequence.length === 0) {
+      showToast('目前條件下無完整把位，無法啟動自動步進');
       return;
     }
 
+    // 僅有 1 組把位（例如鎖定單一轉位如原位 R）時：
+    // 若五度圈已設為「行進」模式，直接自動連動五度圈換調並啟動步進；否則提示使用者可改「全部轉位」或切「行進換調」
+    let autoLinkedCircle = false;
+    if (sequence.length === 1) {
+      if (state.circle.triggerMode === 'voicing') {
+        if (!state.circle.autoEnabled) {
+          inputModule.dispatchAction('SET_CIRCLE_AUTO_ENABLED', true);
+          autoLinkedCircle = true;
+        }
+      } else {
+        showToast('目前篩選下僅 1 組把位：請將轉位切為「全部」，或於五度圈選「行進」自動換調');
+        return;
+      }
+    }
+
     // 啟動自動步進時自動切入單步聚焦模式
-    if (!state.voicing.traversalEnabled || state.voicing.viewStyle !== 'step') {
+    const latestState = StateStore.getState();
+    if (!latestState.voicing.traversalEnabled || latestState.voicing.viewStyle !== 'step') {
       inputModule.dispatchAction('SET_VOICING_VIEW_STYLE', 'step');
     }
 
-    const intervalMs = state.voicing.autoplayMs || 2500;
+    const intervalMs = latestState.voicing.autoplayMs || 2500;
     elBtnVoicingAutoplay.classList.add('is-playing');
     elBtnVoicingAutoplay.setAttribute('aria-pressed', 'true');
     elBtnVoicingAutoplay.textContent = '⏸ 暫停步進';
-    showToast(`已啟動自動步進（每 ${(intervalMs / 1000).toFixed(1)} 秒）`);
+
+    if (autoLinkedCircle) {
+      const dirText = latestState.circle.direction === 'fourth' ? '↺ 四度' : '↻ 五度';
+      showToast(`已啟動自動步進並連動五度圈（每 ${latestState.circle.cyclesPerChange} 圈 ${dirText}）`);
+    } else {
+      showToast(`已啟動自動步進（每 ${(intervalMs / 1000).toFixed(1)} 秒）`);
+    }
 
     autoplayTimer = setInterval(() => {
       const latest = StateStore.getState();
@@ -4365,11 +4554,9 @@
         return;
       }
       const { sequence: latestSeq } = getPracticeContext(latest);
-      if (
-        latestSeq.length > 0 &&
-        latest.circle.autoEnabled &&
-        latest.circle.triggerMode === 'voicing'
-      ) {
+      if (latestSeq.length === 0) return;
+
+      if (latest.circle.autoEnabled && latest.circle.triggerMode === 'voicing') {
         const nextStep = (latest.voicing.stepIndex + 1) % latestSeq.length;
         if (nextStep === 0) {
           circleAutoProgress.completedCycles += 1;
@@ -4387,6 +4574,8 @@
       }
       stepVoicing(1);
     }, intervalMs);
+
+    refreshCircleTurntablesOnly(StateStore.getState());
   }
 
   function buildRootSelectorButtons() {
@@ -4649,7 +4838,8 @@
         : `共 ${inRangeVoicings.length} 把位 · 按 ▶ 開始步進`;
       elBtnVoicingPrev.disabled = sequence.length <= 1;
       elBtnVoicingNext.disabled = sequence.length <= 1;
-      elBtnVoicingAutoplay.disabled = sequence.length <= 1;
+      // 只要至少有 1 組把位（或正在播放中）就保持「自動步進」可點擊，避免單轉位搭配五度圈換調時被鎖死
+      elBtnVoicingAutoplay.disabled = !autoplayTimer && sequence.length === 0;
     } else {
       elVoicingStepLabel.textContent = '目前條件無完整把位';
       elBtnVoicingPrev.disabled = true;

@@ -1532,18 +1532,38 @@ button:focus-visible {
   min-height: 174px;
 }
 
+.circle-svg,
+.mini-cof-svg,
+.cof-wheel {
+  touch-action: none;
+  cursor: grab;
+}
+
+.circle-svg.is-dragging,
+.mini-cof-svg.is-dragging {
+  cursor: grabbing;
+}
+
 .circle-svg {
   width: 100%;
   max-width: 196px;
   height: auto;
   display: block;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .cof-wheel,
 .cof-label-upright {
   transform-origin: 0 0;
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.circle-svg.is-dragging .cof-wheel,
+.circle-svg.is-dragging .cof-label-upright,
+.mini-cof-svg.is-dragging .cof-wheel,
+.mini-cof-svg.is-dragging .cof-label-upright {
+  transition: none !important;
 }
 
 .cof-wedge,
@@ -2006,6 +2026,30 @@ body.is-focus-mode .fretboard-stage.is-standard {
 
 .fretboard-stage.is-standard {
   min-width: 820px;
+}
+
+/* 當左側五度圈開啟時，縮小標準 0-15 格指板最小寬度以完整呈現 1–6 弦與格號不裁切 */
+.practice-layout.has-circle .fretboard-stage.is-standard {
+  min-width: 640px;
+}
+
+.practice-layout.has-circle .fretboard-card {
+  padding: 6px 10px 6px;
+  gap: 4px;
+}
+
+.practice-layout.has-circle .fretboard-scroll {
+  min-height: 170px;
+  overflow-y: visible;
+}
+
+.practice-layout.has-circle .control-row-voicing {
+  padding: 4px 6px;
+  gap: 4px 6px;
+}
+
+.practice-layout.has-circle .chord-title {
+  font-size: 19px;
 }
 
 .fretboard-svg {
