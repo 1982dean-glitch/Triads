@@ -80,8 +80,10 @@
 ## 8. iPadOS 螢幕鎖定與音訊恢復防護（`WakeLockManager` & `MetronomeEngine`）
 
 1. **Screen Wake Lock 自動防休眠**：節拍器播放或任意 Multi Timer 倒數中自動呼叫 `navigator.wakeLock.request('screen')` 防止練琴中途自動黑屏，停止後自動釋放並於切回前景時重新申請。
-2. **iPadOS `interrupted` AudioContext 自動重建**：手動點擊開始或 TAP 時，若偵測到系統將 `AudioContext` 置入蘋果專有 `interrupted` 或 `closed` 狀態，主動關閉並於手勢內重建新 `AudioContext` 搭配 1-sample 靜音緩衝解鎖音訊通道。
-3. **時鐘飄移保護（Drift Catch-up Guard）與前景自動恢復**：`scheduler()` 僅於 `audioCtx.state === 'running'` 時排程，且當 `nextBeatTime` 落後 `audioCtx.currentTime` 超過 0.5 秒時自動對齊目前音訊時間；監聽 `visibilitychange` 與 `pageshow`，喚醒後優先嘗試 `resume()`，若系統限制需重新手勢授權則自動乾淨停止並顯示提示訊息，徹底杜絕「按鈕假播放無聲卡死」問題。
+2. **iPadOS `interrupted`／殭屍時鐘偵測與強制重建**：
+   * 進入背景（`visibilitychange`）、`pageshow` 或 `AudioContext` 狀態變為 `interrupted`／`suspended` 時標記 `ctxNeedsRebuild = true`，下一次手勢啟動前一律先建立全新 `AudioContext`（並設定 `navigator.audioSession.type = 'playback'` 與播放 1-sample 靜音緩衝解鎖），再非同步關閉舊實體。
+   * 針對 iPadOS 鎖屏喚醒後「`state === 'running'` 但 `currentTime` 實際已凍結」之殭屍音訊情境，加入 `isClockStalled()` 實測時鐘看門狗與喚醒後 450ms 實際時間推進驗證（同時涵蓋 `visibilitychange`、`pageshow`、`window.focus`）。
+3. **時鐘飄移保護與「點螢幕任一處自動續播」**：`scheduler()` 具備過去與未來時間軸錯位修正（`nextBeatTime < now - 0.5` 或 `nextBeatTime > now + 2` 皆即時對齊）；若喚醒後系統禁止非手勢恢復音訊，主動進入待續播模式（按鈕顯示琥珀色 `▶ 續播`），使用者點擊螢幕任一處或按鈕即自動重建音訊並無縫繼續節拍，徹底根除鎖死不動問題。
 
 ## 9. 五度圈旋轉轉盤與自動換調循環
 

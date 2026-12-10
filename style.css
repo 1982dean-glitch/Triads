@@ -628,6 +628,12 @@ button:focus-visible {
   border-color: #fca5a5;
 }
 
+.metro-play-btn.is-awaiting-resume {
+  background-color: #b45309;
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
 .metro-bpm-box {
   display: inline-flex;
   align-items: center;

@@ -1411,8 +1411,20 @@
     let onInterruptCb = null;
     let tapTimestamps = [];
 
+    // iPadOS 鎖屏恢復狀態
+    let ctxNeedsRebuild = false; // 曾進入背景／偵測到時鐘凍結，下次手勢強制重建全新 AudioContext
+    let awaitingGestureResume = false; // 等待使用者點螢幕任一處後自動續播
+    let gestureListenerInstalled = false;
+    let stallGraceUntil = 0; // 啟動／恢復後的時鐘偵測寬限期
+    let clockProbeCtx = 0;
+    let clockProbePerf = 0;
+
     const LOOKAHEAD_MS = 25;
     const SCHEDULE_AHEAD_SEC = 0.12;
+    const STALL_GRACE_MS = 1500;
+    const STALL_LIMIT_MS = 700;
+    // 這些按鈕自己會處理啟動，點它們時不觸發「點任一處續播」，避免啟動後又被按鈕立刻關掉
+    const GESTURE_RESUME_EXCLUDE = '#btn-metro-play, #btn-circle-auto-toggle';
 
     function clearVisualTimers() {
       visualTimers.forEach((id) => clearTimeout(id));
@@ -1436,26 +1448,63 @@
     function bindAudioStateListener(ctx) {
       ctx.onstatechange = () => {
         if (ctx !== audioCtx) return;
-        if (isPlaying && ctx.state === 'running') {
-          if (nextBeatTime < ctx.currentTime - 0.5) {
+        if (ctx.state === 'interrupted' || ctx.state === 'suspended') {
+          ctxNeedsRebuild = true;
+        } else if (isPlaying && ctx.state === 'running') {
+          if (nextBeatTime < ctx.currentTime - 0.5 || nextBeatTime > ctx.currentTime + 2) {
             nextBeatTime = ctx.currentTime + 0.05;
           }
         }
       };
     }
 
+    function resetClockProbe() {
+      clockProbeCtx = audioCtx ? audioCtx.currentTime : 0;
+      clockProbePerf = performance.now();
+    }
+
     function createFreshAudioContext() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
-      if (audioCtx && audioCtx.state !== 'closed') {
+
+      // Safari 16.4+ Audio Session API：宣告為播放類音訊，降低被系統中斷機率（不支援時自動略過）
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+          navigator.audioSession.type = 'playback';
+        }
+      } catch (_err) {
+        // 忽略
+      }
+
+      const oldCtx = audioCtx;
+      let freshCtx = null;
+      try {
+        freshCtx = new AudioCtx();
+      } catch (err) {
+        console.warn('建立 AudioContext 失敗，沿用舊體：', err);
+        return audioCtx;
+      }
+
+      // 先建立新體再非同步關閉舊體，避免建立失敗時完全沒有可用音訊
+      if (oldCtx && oldCtx.state !== 'closed') {
         try {
-          audioCtx.close();
+          oldCtx.onstatechange = null;
+          oldCtx.close().catch(() => {});
         } catch (_err) {
           // 忽略關閉例外
         }
       }
-      audioCtx = new AudioCtx();
+
+      audioCtx = freshCtx;
       bindAudioStateListener(audioCtx);
+      ctxNeedsRebuild = false;
+      resetClockProbe();
+      // 播放中重建（例如計時器觸發解鎖）時，轉換到新音訊時間軸，避免下一拍落在遠方永遠等不到
+      if (isPlaying) {
+        clearVisualTimers();
+        nextBeatTime = audioCtx.currentTime + 0.06;
+        stallGraceUntil = performance.now() + STALL_GRACE_MS;
+      }
       return audioCtx;
     }
 
@@ -1463,15 +1512,18 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
 
-      // iPadOS 鎖屏喚醒後 AudioContext 常卡死在蘋果專有 'interrupted' 狀態，
-      // 於使用者手動點擊當下直接重建新 AudioContext 最能確保立即可發聲
-      if (
+      // iPadOS 鎖屏喚醒後 AudioContext 可能卡在 'interrupted'／'suspended'，
+      // 甚至回報 'running' 但音訊時鐘已凍結（殭屍狀態）。
+      // 只要是使用者手勢且不確定健康，就直接重建全新 AudioContext，最可靠
+      const needsRebuild =
         !audioCtx ||
         audioCtx.state === 'closed' ||
-        (fromUserGesture && audioCtx.state === 'interrupted')
-      ) {
+        (fromUserGesture && (ctxNeedsRebuild || audioCtx.state !== 'running'));
+
+      if (needsRebuild) {
         createFreshAudioContext();
       }
+      if (!audioCtx) return null;
 
       if (audioCtx.state !== 'running') {
         audioCtx.resume().catch(() => {});
@@ -1481,6 +1533,81 @@
         playSilentUnlockBuffer(audioCtx);
       }
       return audioCtx;
+    }
+
+    // 是否為「殭屍」音訊時鐘：currentTime 超過門檻時間未前進
+    function isClockStalled() {
+      if (!audioCtx) return true;
+      const nowPerf = performance.now();
+      const ctxT = audioCtx.currentTime;
+      if (ctxT > clockProbeCtx + 0.002) {
+        clockProbeCtx = ctxT;
+        clockProbePerf = nowPerf;
+        return false;
+      }
+      return nowPerf - clockProbePerf > STALL_LIMIT_MS;
+    }
+
+    function removeGestureResumeListener() {
+      if (!gestureListenerInstalled) return;
+      gestureListenerInstalled = false;
+      document.removeEventListener('touchend', handleGestureResume, true);
+      document.removeEventListener('click', handleGestureResume, true);
+      document.removeEventListener('keydown', handleGestureResume, true);
+    }
+
+    // 使用者點螢幕任一處（pointerup / touchend 屬 iOS 合法音訊解鎖手勢）時，重建音訊並自動續播
+    function handleGestureResume(e) {
+      if (!awaitingGestureResume) {
+        removeGestureResumeListener();
+        return;
+      }
+      const target = e && e.target;
+      const hitExcluded =
+        target && typeof target.closest === 'function' && target.closest(GESTURE_RESUME_EXCLUDE);
+      removeGestureResumeListener();
+      awaitingGestureResume = false;
+      if (hitExcluded) {
+        // 交給該按鈕自己的 click 處理啟動（此時 ctxNeedsRebuild 仍為 true，會重建全新音訊）
+        return;
+      }
+      start();
+    }
+
+    function installGestureResumeListener() {
+      if (gestureListenerInstalled) return;
+      gestureListenerInstalled = true;
+      document.addEventListener('touchend', handleGestureResume, true);
+      document.addEventListener('click', handleGestureResume, true);
+      document.addEventListener('keydown', handleGestureResume, true);
+    }
+
+    // 系統不允許自動恢復音訊時：乾淨停止排程、按鈕復位，並等待下一次點擊任一處自動續播
+    function enterAwaitGestureResume(message) {
+      const wasPlaying = isPlaying;
+      if (schedulerTimer) {
+        clearInterval(schedulerTimer);
+        schedulerTimer = null;
+      }
+      if (recoveryCheckTimer) {
+        clearTimeout(recoveryCheckTimer);
+        recoveryCheckTimer = null;
+      }
+      clearVisualTimers();
+      isPlaying = false;
+      ctxNeedsRebuild = true;
+
+      if (wasPlaying) {
+        awaitingGestureResume = true;
+        installGestureResumeListener();
+      }
+
+      WakeLockManager.syncWakeLock();
+      if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
+      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(false);
+      if (wasPlaying && message && typeof onInterruptCb === 'function') {
+        onInterruptCb(message);
+      }
     }
 
     function unlockFromGesture() {
@@ -1654,10 +1781,32 @@
 
     function scheduler() {
       if (!isPlaying || !audioCtx) return;
-      // 音訊上下文若被系統暫停或中斷，不排入過期音符，避免累積爆音或卡死
-      if (audioCtx.state !== 'running') return;
+      // 背景／鎖屏期間不排程，等回到前景再由 handleForegroundReturn 檢查健康度
+      if (document.visibilityState === 'hidden') return;
+
+      const inGrace = performance.now() < stallGraceUntil;
+
+      // 音訊被系統暫停或中斷：寬限期內等待 resume，逾時則改為「點任一處續播」，絕不假播放卡死
+      if (audioCtx.state !== 'running') {
+        if (!inGrace) {
+          enterAwaitGestureResume('節拍器音訊被系統暫停，點螢幕任一處即可繼續');
+        }
+        return;
+      }
+
+      // 殭屍時鐘看門狗：狀態顯示 running 但 currentTime 凍結 → 立即停止並等待手勢重建
+      if (isClockStalled()) {
+        if (!inGrace) {
+          enterAwaitGestureResume('節拍器音訊時鐘已凍結，點螢幕任一處即可繼續');
+        }
+        return;
+      }
 
       const now = audioCtx.currentTime;
+      // 時間軸錯位保護：下一拍不可能超過 2 秒後（40 BPM 一拍也只有 1.5 秒），若發生則立即對齊
+      if (nextBeatTime > now + 2) {
+        nextBeatTime = now + 0.05;
+      }
       // 鎖屏／切回前景後的時鐘飄移保護：若落後超過 0.5 秒直接對齊當前時間
       if (nextBeatTime < now - 0.5) {
         nextBeatTime = now + 0.05;
@@ -1686,48 +1835,80 @@
         recoveryCheckTimer = null;
       }
 
+      // 先嘗試非手勢恢復（部分情況 iPadOS 允許），再用「時鐘是否真的有前進」驗證，而不是只看 state
       if (audioCtx.state !== 'running') {
         audioCtx.resume().catch(() => {});
       }
 
+      const probeCtx = audioCtx;
+      const t0 = probeCtx.currentTime;
+      const p0 = performance.now();
+
       recoveryCheckTimer = setTimeout(() => {
         recoveryCheckTimer = null;
-        if (!isPlaying) return;
-        if (audioCtx && audioCtx.state === 'running') {
-          nextBeatTime = audioCtx.currentTime + 0.05;
+        if (!isPlaying || audioCtx !== probeCtx) return;
+
+        const ctxAdvanced = probeCtx.currentTime - t0;
+        const realElapsed = (performance.now() - p0) / 1000;
+        const healthy =
+          probeCtx.state === 'running' && realElapsed > 0 && ctxAdvanced > realElapsed * 0.5;
+
+        if (healthy) {
+          // 快速恢復成功：對齊音訊時鐘後繼續排程
+          ctxNeedsRebuild = false;
+          resetClockProbe();
+          stallGraceUntil = performance.now() + STALL_GRACE_MS;
+          nextBeatTime = probeCtx.currentTime + 0.05;
           scheduler();
         } else {
-          // iPadOS 鎖屏後若系統禁止非手勢恢復音訊，主動乾淨停止並提示使用者，避免假播放卡死
-          stop();
-          if (typeof onInterruptCb === 'function') {
-            onInterruptCb('螢幕喚醒後系統已暫停音訊，請再點一次 ▶ 繼續節拍');
-          }
+          // 系統不允許自動恢復（interrupted／suspended／殭屍時鐘）→ 等待點任一處自動重建續播
+          enterAwaitGestureResume('螢幕已喚醒：點螢幕任一處即可繼續節拍');
         }
-      }, 280);
+      }, 450);
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         clearVisualTimers();
+        // 一旦進入背景／鎖屏，下一次手動啟動一律重建全新 AudioContext（除非快速恢復驗證為健康）
+        ctxNeedsRebuild = true;
         if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
       } else if (document.visibilityState === 'visible') {
         handleForegroundReturn();
       }
     });
 
-    window.addEventListener('pageshow', () => {
+    window.addEventListener('pageshow', (e) => {
+      if (e && e.persisted) ctxNeedsRebuild = true;
       handleForegroundReturn();
     });
 
+    // iPadOS 主畫面獨立 PWA 有時喚醒僅觸發 focus 未觸發 visibilitychange，一併納入恢復檢查
+    window.addEventListener('focus', () => {
+      if (isPlaying && !recoveryCheckTimer) {
+        handleForegroundReturn();
+      }
+    });
+
     function start() {
+      awaitingGestureResume = false;
+      removeGestureResumeListener();
+
       const ctx = ensureAudioContext(true);
       if (!ctx) {
         return { ok: false, reason: '此瀏覽器不支援 Web Audio 節拍器' };
       }
       if (isPlaying) return { ok: true };
 
+      if (schedulerTimer) {
+        clearInterval(schedulerTimer);
+        schedulerTimer = null;
+      }
+
       isPlaying = true;
       currentBeatIndex = 0;
+      resetClockProbe();
+      stallGraceUntil = performance.now() + STALL_GRACE_MS;
       nextBeatTime = ctx.currentTime + 0.04;
       scheduler();
       schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
@@ -1752,6 +1933,8 @@
         clearTimeout(recoveryCheckTimer);
         recoveryCheckTimer = null;
       }
+      awaitingGestureResume = false;
+      removeGestureResumeListener();
       if (!isPlaying) return;
       isPlaying = false;
       if (schedulerTimer) {
@@ -1802,6 +1985,7 @@
       unlockFromGesture,
       playTimerDoneChime,
       isPlaying: () => isPlaying,
+      isAwaitingGestureResume: () => awaitingGestureResume,
       onVisualBeat: (fn) => {
         onVisualBeatCb = fn;
       },
@@ -3892,12 +4076,16 @@
   }
 
   function updateMetronomePlayUi(playing) {
+    const awaitingResume = !playing && MetronomeEngine.isAwaitingGestureResume();
     if (elBtnMetroPlay) {
       elBtnMetroPlay.classList.toggle('is-playing', playing);
+      elBtnMetroPlay.classList.toggle('is-awaiting-resume', awaitingResume);
       elBtnMetroPlay.setAttribute('aria-pressed', String(playing));
     }
     if (elMetroPlayIcon) elMetroPlayIcon.textContent = playing ? '⏹' : '▶';
-    if (elMetroPlayText) elMetroPlayText.textContent = playing ? '停止' : '開始';
+    if (elMetroPlayText) {
+      elMetroPlayText.textContent = playing ? '停止' : awaitingResume ? '續播' : '開始';
+    }
 
     if (!playing) {
       resetCircleAutoProgress(false);
