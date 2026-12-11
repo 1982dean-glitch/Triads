@@ -5096,6 +5096,15 @@
       elChordTonesHero.hidden = !isLargeTones;
       elChordTonesHero.innerHTML = '';
       if (isLargeTones) {
+        const HERO_INTERVAL_EN = {
+          R: 'Root',
+          '3': 'Major 3rd',
+          '♭3': 'Minor 3rd',
+          '5': 'Perfect 5th',
+          '♭5': 'Dim 5th',
+          '♯5': 'Aug 5th'
+        };
+
         triad.tones.forEach((tone) => {
           const card = document.createElement('div');
           card.className = `tone-hero-card tone-hero-card-${tone.role}`;
@@ -5107,7 +5116,15 @@
 
           const noteEl = document.createElement('span');
           noteEl.className = 'tone-hero-note';
-          noteEl.textContent = tone.noteName;
+          const baseLetter = tone.noteName.slice(0, 1);
+          const accidental = tone.noteName.slice(1);
+          noteEl.appendChild(document.createTextNode(baseLetter));
+          if (accidental) {
+            const accEl = document.createElement('span');
+            accEl.className = 'tone-hero-acc';
+            accEl.textContent = accidental;
+            noteEl.appendChild(accEl);
+          }
           card.appendChild(noteEl);
 
           const metaEl = document.createElement('div');
@@ -5115,12 +5132,12 @@
 
           const roleEl = document.createElement('span');
           roleEl.className = 'tone-hero-role';
-          roleEl.textContent = tone.roleName;
+          roleEl.textContent = HERO_INTERVAL_EN[tone.degree] || tone.roleName;
           metaEl.appendChild(roleEl);
 
           const degreeEl = document.createElement('span');
           degreeEl.className = 'tone-hero-degree';
-          degreeEl.textContent = `級數 (${tone.degree})`;
+          degreeEl.textContent = `(${tone.degree})`;
           metaEl.appendChild(degreeEl);
 
           card.appendChild(metaEl);

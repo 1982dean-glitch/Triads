@@ -1758,7 +1758,7 @@ button:focus-visible {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
   padding: 4px 0 2px;
 }
 
@@ -1775,12 +1775,13 @@ body.is-large-tones #chord-tones-legend {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  border: 1.5px solid var(--border-strong);
+  padding: 6px 14px;
+  border-radius: 16px;
+  border: 2px solid var(--border-strong);
   background-color: var(--bg-surface-elevated);
-  min-height: 68px;
-  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.35);
+  min-height: 156px;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.38);
 }
 
 .tone-hero-card-root {
@@ -1799,11 +1800,11 @@ body.is-large-tones #chord-tones-legend {
 }
 
 .tone-hero-dot {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
   flex-shrink: 0;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.16);
 }
 
 .tone-hero-card-root .tone-hero-dot {
@@ -1819,25 +1820,36 @@ body.is-large-tones #chord-tones-legend {
 }
 
 .tone-hero-note {
-  font-size: clamp(32px, 3.6vw, 44px);
+  display: inline-flex;
+  align-items: flex-start;
+  font-size: clamp(114px, 12.2vw, 138px);
   font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.01em;
+  line-height: 0.86;
+  letter-spacing: -0.04em;
   color: #ffffff;
+}
+
+.tone-hero-acc {
+  font-size: 0.52em;
+  line-height: 1;
+  margin-left: 1px;
+  margin-top: 0.08em;
+  font-weight: 800;
 }
 
 .tone-hero-meta {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
 .tone-hero-role {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   line-height: 1.15;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
@@ -1854,11 +1866,26 @@ body.is-large-tones #chord-tones-legend {
 }
 
 .tone-hero-degree {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 19px;
+  font-weight: 800;
   color: var(--text-secondary);
-  opacity: 0.92;
+  opacity: 0.86;
   white-space: nowrap;
+}
+
+/* 清爽放大模式下微調大字組成音高度，確保頂部工作台＋6 弦指板單頁完整呈現 */
+body.is-focus-mode .tone-hero-card {
+  min-height: 112px;
+  gap: 12px;
+}
+
+body.is-focus-mode .tone-hero-note {
+  font-size: clamp(78px, 8.6vw, 102px);
+}
+
+body.is-focus-mode .tone-hero-role,
+body.is-focus-mode .tone-hero-degree {
+  font-size: 16px;
 }
 
 /* 清爽最大化模式（Focus Mode）：隱藏頂部與左側控制，指板卡片升級為三欄練琴工作台 */
