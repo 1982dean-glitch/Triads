@@ -635,7 +635,7 @@
         bpm: 100,
         timeSignature: '4/4', // '2/4' | '3/4' | '4/4' | '6/8'
         subdivision: 'quarter', // 'quarter' | 'eighth' | 'triplet' | 'sixteenth'
-        syncopation: 'straight', // 'straight' | 'offbeat' | 'dotted' | 'swing'
+        syncopation: 'straight', // 'straight' | 'offbeat' | 'dotted' | 'swing' | 'shuffle'
         beatStates: ['strong', 'normal', 'normal', 'normal']
       },
       circle: {
@@ -683,7 +683,7 @@
     const subdivision = ['quarter', 'eighth', 'triplet', 'sixteenth'].includes(rawMetro?.subdivision)
       ? rawMetro.subdivision
       : 'quarter';
-    const syncopation = ['straight', 'offbeat', 'dotted', 'swing'].includes(rawMetro?.syncopation)
+    const syncopation = ['straight', 'offbeat', 'dotted', 'swing', 'shuffle'].includes(rawMetro?.syncopation)
       ? rawMetro.syncopation
       : 'straight';
 
@@ -1739,6 +1739,24 @@
         return events;
       }
 
+      if (syncopation === 'shuffle') {
+        // Shuffle（藍調／搖滾跳動律動）：0% 沉穩正拍＋66.67% 鮮明切分強調反拍，帶出強烈推進感
+        events.push({ frac: 0, kind: baseKind });
+        if (subdivision === 'triplet') {
+          // 搭配三連音細分：1/3 補輕柔鬼音（Ghost note）
+          events.push({ frac: 1 / 3, kind: 'soft' });
+          events.push({ frac: 2 / 3, kind: 'sync' });
+        } else if (subdivision === 'sixteenth') {
+          // 搭配十六分細分：加入細碎切分推進
+          events.push({ frac: 1 / 3, kind: 'sub' });
+          events.push({ frac: 2 / 3, kind: 'sync' });
+          events.push({ frac: 5 / 6, kind: 'soft' });
+        } else {
+          events.push({ frac: 2 / 3, kind: 'sync' });
+        }
+        return events;
+      }
+
       // straight（直拍）：若個別拍點被設為「切分 (sync)」，則該拍正拍柔和＋後半拍 50% 強調
       if (beatState === 'sync') {
         events.push({ frac: 0, kind: 'soft' });
@@ -2546,7 +2564,7 @@
           break;
         case 'SET_METRO_SYNC':
           StateStore.update((s) => {
-            if (['straight', 'offbeat', 'dotted', 'swing'].includes(payload)) {
+            if (['straight', 'offbeat', 'dotted', 'swing', 'shuffle'].includes(payload)) {
               s.metronome.syncopation = payload;
             }
           });
