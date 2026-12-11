@@ -5485,17 +5485,75 @@
       });
     });
 
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (elTimerModal && !elTimerModal.hidden) {
-          closeTimerModal();
-        } else if (elRootPopover && !elRootPopover.hidden) {
-          setRootPopoverOpen(false);
-        } else if (StateStore.getState().display.focusMode) {
-          inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+    const isEditableElement = (target) => {
+      if (!target || !(target instanceof Element)) return false;
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
+    };
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape') {
+          if (elTimerModal && !elTimerModal.hidden) {
+            closeTimerModal();
+          } else if (elRootPopover && !elRootPopover.hidden) {
+            setRootPopoverOpen(false);
+          } else if (StateStore.getState().display.focusMode) {
+            inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+          }
+          return;
         }
-      }
-    });
+
+        // 空白鍵快捷控制節拍器開始／停止（全頁可用；輸入欄位、計時器彈窗或組合鍵時不攔截）
+        const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+        if (isSpaceKey) {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (isEditableElement(e.target)) return;
+          if (elTimerModal && !elTimerModal.hidden) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat) return;
+          handleToggleMetronome();
+          return;
+        }
+
+        // 方向鍵快捷控制（僅在「指板練習」分頁生效，且不攔截輸入欄位、彈窗與組合鍵）
+        if (
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown'
+        ) {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (isEditableElement(e.target)) return;
+          if (elTimerModal && !elTimerModal.hidden) return;
+          if (StateStore.getState().ui.activeTab !== 'view-fretboard') return;
+
+          e.preventDefault();
+          e.stopPropagation();
+
+          if (e.key === 'ArrowLeft') {
+            if (e.repeat) return;
+            selectedCellKey = null;
+            resetCircleAutoProgress(MetronomeEngine.isPlaying());
+            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
+          } else if (e.key === 'ArrowRight') {
+            if (e.repeat) return;
+            selectedCellKey = null;
+            resetCircleAutoProgress(MetronomeEngine.isPlaying());
+            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
+          } else if (e.key === 'ArrowUp') {
+            inputModule.dispatchAction('NUDGE_METRO_BPM', 1);
+          } else if (e.key === 'ArrowDown') {
+            inputModule.dispatchAction('NUDGE_METRO_BPM', -1);
+          }
+        }
+      },
+      true
+    );
 
     elBtnCloseCircle.addEventListener('click', () => {
       inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS', false);

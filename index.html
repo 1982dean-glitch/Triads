@@ -231,6 +231,7 @@
                 id="btn-metro-play"
                 class="btn metro-play-btn"
                 aria-pressed="false"
+                title="開始／停止節拍器（空白鍵 Space）"
               >
                 <span id="metro-play-icon" aria-hidden="true">▶</span>
                 <span id="metro-play-text">開始</span>
@@ -238,12 +239,12 @@
 
               <div class="metro-bpm-box" aria-label="BPM 速度調整">
                 <button type="button" class="btn metro-bpm-step" data-bpm-delta="-5" aria-label="BPM 減 5">−5</button>
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="-1" aria-label="BPM 減 1">−1</button>
+                <button type="button" class="btn metro-bpm-step" data-bpm-delta="-1" aria-label="BPM 減 1" title="BPM 減 1（方向鍵 ↓）">−1</button>
                 <div class="metro-bpm-val" title="目前速度（BPM）">
                   <span id="metro-bpm-value">100</span>
                   <span class="metro-bpm-unit">BPM</span>
                 </div>
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="1" aria-label="BPM 加 1">+1</button>
+                <button type="button" class="btn metro-bpm-step" data-bpm-delta="1" aria-label="BPM 加 1" title="BPM 加 1（方向鍵 ↑）">+1</button>
                 <button type="button" class="btn metro-bpm-step" data-bpm-delta="5" aria-label="BPM 加 5">+5</button>
               </div>
 
@@ -310,10 +311,10 @@
             <div id="circle-stage" class="circle-stage"></div>
 
             <div class="circle-quick-nav">
-              <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step">
+              <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step" title="四度進行（方向鍵 ←）">
                 ↺ 四度進行 (-5)
               </button>
-              <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step">
+              <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step" title="五度進行（方向鍵 →）">
                 ↻ 五度進行 (+5)
               </button>
             </div>
