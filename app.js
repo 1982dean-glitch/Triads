@@ -611,7 +611,8 @@
         mode: 'note', // 'note' | 'degree'
         accidentalPref: 'auto', // 'auto' | 'sharp' | 'flat'
         showCircleOfFifths: false,
-        focusMode: false
+        focusMode: false,
+        largeChordTones: false
       },
       fretboard: {
         maxFrets: 15 // 總格數：15 | 22
@@ -762,7 +763,8 @@
           ? accidentalPref
           : 'auto',
         showCircleOfFifths: Boolean(raw.display?.showCircleOfFifths),
-        focusMode: Boolean(raw.display?.focusMode)
+        focusMode: Boolean(raw.display?.focusMode),
+        largeChordTones: Boolean(raw.display?.largeChordTones)
       },
       fretboard: {
         maxFrets: totalFrets
@@ -2339,6 +2341,12 @@
               typeof payload === 'boolean' ? payload : !s.display.focusMode;
           });
           break;
+        case 'TOGGLE_LARGE_CHORD_TONES':
+          StateStore.update((s) => {
+            s.display.largeChordTones =
+              typeof payload === 'boolean' ? payload : !s.display.largeChordTones;
+          });
+          break;
         case 'SET_MAX_FRETS':
           StateStore.update((s) => {
             const prevTotal = s.fretboard.maxFrets;
@@ -3860,6 +3868,9 @@
   const elChordFormula = document.getElementById('chord-formula');
   const elBtnFocusMode = document.getElementById('btn-focus-mode');
   const elBtnFocusModeText = document.getElementById('btn-focus-mode-text');
+  const elBtnLargeTones = document.getElementById('btn-large-tones');
+  const elBtnFocusLargeTones = document.getElementById('btn-focus-large-tones');
+  const elChordTonesHero = document.getElementById('chord-tones-hero');
   const elChordTonesLegend = document.getElementById('chord-tones-legend');
   const elNoteInspector = document.getElementById('note-inspector');
   const elFretboardScroll = document.getElementById('fretboard-scroll');
@@ -4873,6 +4884,15 @@
       elBtnFocusMode.setAttribute('aria-pressed', String(isFocusActive));
     }
 
+    const isLargeTones =
+      Boolean(state.display.largeChordTones) && state.ui.activeTab === 'view-fretboard';
+    document.body.classList.toggle('is-large-tones', isLargeTones);
+    [elBtnLargeTones, elBtnFocusLargeTones].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('is-active', isLargeTones);
+      btn.setAttribute('aria-pressed', String(isLargeTones));
+    });
+
     const circleRenderOptions = {
       autoEnabled: Boolean(state.circle.autoEnabled),
       autoStatusText: getCircleCenterAutoStatus(state),
@@ -5071,6 +5091,43 @@
 
       elChordTonesLegend.appendChild(pill);
     });
+
+    if (elChordTonesHero) {
+      elChordTonesHero.hidden = !isLargeTones;
+      elChordTonesHero.innerHTML = '';
+      if (isLargeTones) {
+        triad.tones.forEach((tone) => {
+          const card = document.createElement('div');
+          card.className = `tone-hero-card tone-hero-card-${tone.role}`;
+
+          const dot = document.createElement('span');
+          dot.className = 'tone-hero-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          card.appendChild(dot);
+
+          const noteEl = document.createElement('span');
+          noteEl.className = 'tone-hero-note';
+          noteEl.textContent = tone.noteName;
+          card.appendChild(noteEl);
+
+          const metaEl = document.createElement('div');
+          metaEl.className = 'tone-hero-meta';
+
+          const roleEl = document.createElement('span');
+          roleEl.className = 'tone-hero-role';
+          roleEl.textContent = tone.roleName;
+          metaEl.appendChild(roleEl);
+
+          const degreeEl = document.createElement('span');
+          degreeEl.className = 'tone-hero-degree';
+          degreeEl.textContent = `級數 (${tone.degree})`;
+          metaEl.appendChild(degreeEl);
+
+          card.appendChild(metaEl);
+          elChordTonesHero.appendChild(card);
+        });
+      }
+    }
 
     if (!selectedCellKey) {
       if (isTraversalMode && activeVoicing) {
@@ -5413,6 +5470,12 @@
     elBtnFocusRestore?.addEventListener('click', () => {
       inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
     });
+
+    const handleToggleLargeTones = () => {
+      inputModule.dispatchAction('TOGGLE_LARGE_CHORD_TONES');
+    };
+    elBtnLargeTones?.addEventListener('click', handleToggleLargeTones);
+    elBtnFocusLargeTones?.addEventListener('click', handleToggleLargeTones);
 
     // 方案 B 根音收合器與 12 半音彈出面板互動
     elBtnRootPrev?.addEventListener('click', () => {

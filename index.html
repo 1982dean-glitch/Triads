@@ -378,6 +378,16 @@
                       <span aria-hidden="true">⛶</span>
                       <span id="btn-focus-mode-text">清爽放大</span>
                     </button>
+                    <button
+                      type="button"
+                      id="btn-large-tones"
+                      class="btn btn-large-tones-toggle"
+                      aria-pressed="false"
+                      title="切換於指板上方放大顯示和弦組成音"
+                    >
+                      <span aria-hidden="true">🔍</span>
+                      <span id="btn-large-tones-text">放大組成音</span>
+                    </button>
                   </div>
 
                   <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
@@ -390,6 +400,14 @@
                 <!-- 清爽模式右欄：無縫承接進階互動節拍器面板 -->
                 <div id="focus-metro-slot" class="focus-metro-slot"></div>
               </div>
+
+              <!-- 放大和弦組成音橫幅（點擊「放大組成音」切換顯示於指板正上方） -->
+              <div
+                id="chord-tones-hero"
+                class="tones-hero-banner"
+                aria-label="放大和弦組成音"
+                hidden
+              ></div>
             </div>
 
             <div id="fretboard-scroll" class="fretboard-scroll">
@@ -474,6 +492,16 @@
                   <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
                 </span>
                 <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
+                <button
+                  type="button"
+                  id="btn-focus-large-tones"
+                  class="btn btn-focus-large-tones"
+                  aria-pressed="false"
+                  title="切換於指板上方放大顯示和弦組成音"
+                >
+                  <span aria-hidden="true">🔍</span>
+                  <span>放大組成音</span>
+                </button>
                 <button
                   type="button"
                   id="btn-focus-restore"

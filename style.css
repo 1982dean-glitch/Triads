@@ -781,6 +781,7 @@ button:focus-visible {
 .focus-inspector-slot,
 .focus-cof-slot,
 .focus-metro-slot,
+.btn-focus-large-tones,
 .btn-focus-restore {
   display: none;
 }
@@ -1727,7 +1728,8 @@ button:focus-visible {
   gap: 10px;
 }
 
-.btn-focus-toggle {
+.btn-focus-toggle,
+.btn-large-tones-toggle {
   min-height: var(--touch-min);
   padding: 0 14px;
   background-color: var(--bg-control);
@@ -1739,14 +1741,124 @@ button:focus-visible {
   white-space: nowrap;
 }
 
-.btn-focus-toggle:hover {
+.btn-focus-toggle:hover,
+.btn-large-tones-toggle:hover {
   background-color: #273549;
 }
 
-.btn-focus-toggle.is-active {
+.btn-focus-toggle.is-active,
+.btn-large-tones-toggle.is-active {
   background-color: var(--accent-soft);
   border-color: var(--accent);
   color: #e0f2fe;
+}
+
+/* 放大和弦組成音橫幅（位於指板正上方） */
+.tones-hero-banner {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+
+.tones-hero-banner[hidden] {
+  display: none;
+}
+
+body.is-large-tones #chord-tones-legend {
+  display: none;
+}
+
+.tone-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-surface-elevated);
+  min-height: 68px;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.35);
+}
+
+.tone-hero-card-root {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(153, 27, 27, 0.14));
+  border-color: rgba(248, 113, 113, 0.65);
+}
+
+.tone-hero-card-third {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(7, 89, 133, 0.14));
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.tone-hero-card-fifth {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(146, 64, 14, 0.14));
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.tone-hero-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+
+.tone-hero-card-root .tone-hero-dot {
+  background-color: var(--tone-root);
+}
+
+.tone-hero-card-third .tone-hero-dot {
+  background-color: var(--tone-third);
+}
+
+.tone-hero-card-fifth .tone-hero-dot {
+  background-color: var(--tone-fifth);
+}
+
+.tone-hero-note {
+  font-size: clamp(32px, 3.6vw, 44px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.tone-hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tone-hero-role {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.tone-hero-card-root .tone-hero-role {
+  color: #fecaca;
+}
+
+.tone-hero-card-third .tone-hero-role {
+  color: #bae6fd;
+}
+
+.tone-hero-card-fifth .tone-hero-role {
+  color: #fde68a;
+}
+
+.tone-hero-degree {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  opacity: 0.92;
+  white-space: nowrap;
 }
 
 /* 清爽最大化模式（Focus Mode）：隱藏頂部與左側控制，指板卡片升級為三欄練琴工作台 */
@@ -1889,6 +2001,31 @@ body.is-focus-mode .tuning-hint {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+body.is-focus-mode .btn-focus-large-tones {
+  display: inline-flex;
+  flex-shrink: 0;
+  min-height: var(--touch-min);
+  padding: 0 13px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  gap: 6px;
+}
+
+body.is-focus-mode .btn-focus-large-tones:hover {
+  background-color: #273549;
+}
+
+body.is-focus-mode .btn-focus-large-tones.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: #e0f2fe;
 }
 
 body.is-focus-mode .btn-focus-restore {
