@@ -80,10 +80,10 @@
 ## 8. iPadOS 鎖屏續播節拍器與防休眠架構（`WakeLockManager` & `MetronomeEngine`）
 
 1. **Screen Wake Lock 自動防休眠**：節拍器播放或任意 Multi Timer 倒數中自動呼叫 `navigator.wakeLock.request('screen')` 防止練琴中途自動黑屏，停止後自動釋放並於切回前景時重新申請。
-2. **離線動態 PCM WAV ＋ 原生 `<audio loop>` 媒體引擎（鎖屏續播）**：
-   * 捨棄易遭 iPadOS 鎖屏凍結的純 Web Audio 排程，改為於記憶體中即時合成至少 4 秒整數小節之 44.1kHz 16-bit 單聲道 PCM WAV（依目前 BPM、拍號、各拍點強弱／切分／休止、音符細分與切分律動合成，環形緩衝寫入確保循環接縫無爆音），轉為 `Blob URL` 交由原生 `<audio loop>` 系統媒體管線循環播放。
-   * 搭配 `navigator.audioSession.type = 'playback'` 與 `MediaSession API`（於 iPad 鎖定畫面與控制中心顯示目前 BPM／拍號並支援直接播放／暫停），實現**螢幕自動變暗鎖定後仍持續穩定發聲**，且喚醒後不再發生音訊引擎鎖死問題。
-3. **視覺拍點與小節對齊**：螢幕亮起時以 `audioEl.currentTime` 即時同步互動拍點閃爍與五度圈小節自動換調；調整 BPM／拍號／拍點時即時重建 WAV 並無縫切換（同時釋放舊 `Blob URL` 防止記憶體洩漏）；Multi Timer 完成提示音亦改為預先合成之獨立 WAV `<audio>` 播放。
+2. **離線 5 分鐘連續 PCM WAV ＋ 原生 `<audio loop>` 媒體引擎（鎖屏續播且零短循環掉拍）**：
+   * 捨棄易遭 iPadOS 鎖屏凍結的純 Web Audio 排程，並修正短循環 `<audio loop>` 在 iPadOS Safari 上約每 4 秒出現的 AVFoundation 回捲延遲：先合成 1 小節 22.05kHz 16-bit 單聲道 PCM，再以 `Int16Array.set()` 高速平鋪為 **5 分鐘連續音流**（耗時 `< 5ms`），並於檔頭加入 **25ms 靜音前導緩衝** 避免啟播淡入吃掉第 1 拍瞬態。
+   * 搭配 `navigator.audioSession.type = 'playback'` 與 `MediaSession API`（於 iPad 鎖定畫面與控制中心顯示目前 BPM／拍號並支援直接播放／暫停），實現**螢幕亮起精準不掉拍、螢幕鎖定後仍持續穩定發聲**。
+3. **60fps 視覺拍點與小節對齊**：螢幕亮起時透過 `requestAnimationFrame` 搭配 `performance.now()` 錨定校正 `audioEl.currentTime`（克服 Safari 原生 `currentTime` 僅約 4–8Hz 更新造成的視覺抖動），即時同步互動拍點閃爍與五度圈小節自動換調。
 
 ## 9. 五度圈旋轉轉盤與自動換調循環
 

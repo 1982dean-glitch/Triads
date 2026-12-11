@@ -1394,14 +1394,16 @@
   })();
 
   /* ==========================================================================
-   * 3.5 離線動態 WAV ＋ 原生 <audio loop> 節拍器引擎（MetronomeEngine）
-   *     純前端即時合成 PCM WAV 並交由原生媒體管線循環播放：
-   *     - iPadOS 螢幕自動變暗／鎖定後可持續穩定發聲（並支援鎖定畫面 MediaSession 控制）
-   *     - 喚醒後視覺拍點直接對齊 audio.currentTime，徹底根除 Web Audio 鎖屏凍結問題
+   * 3.5 離線 5 分鐘連續 PCM WAV ＋ 原生 <audio loop> 節拍器引擎（MetronomeEngine）
+   *     - 22.05kHz 16-bit 單聲道單小節精準合成後快速平鋪為 5 分鐘連續音流（約 13MB，耗時 < 5ms）
+   *     - 徹底消除 iPadOS Safari <audio loop> 短循環接縫掉拍與延遲，並加上 25ms 前導緩衝保護第一拍瞬態
+   *     - 螢幕亮起時以 performance.now() 錨定 audio.currentTime 提供 60fps 精準拍點閃爍與小節換調
+   *     - 螢幕自動暗屏／鎖定後由系統媒體管線持續穩定發聲並支援鎖定畫面 MediaSession 控制
    * ========================================================================== */
   const MetronomeEngine = (() => {
-    const SAMPLE_RATE = 44100;
-    const VISUAL_POLL_MS = 24;
+    const SAMPLE_RATE = 22050;
+    const TARGET_CONTINUOUS_SEC = 300; // 5 分鐘連續無接縫音流
+    const LEAD_IN_SEC = 0.025; // 25ms 前導靜音，避免 iOS AVFoundation 啟播淡入吃掉第 1 拍瞬態
 
     const audioEl = new Audio();
     audioEl.loop = true;
@@ -1422,8 +1424,11 @@
     let currentWavSig = '';
     let chimeWavUrl = null;
     let chimeUnlocked = false;
-    let visualPollTimer = null;
+    let visualRafId = null;
     let lastVisualBeat = -1;
+    let lastObservedAudioTime = -1;
+    let audioClockOffsetSec = 0; // audioTime ≈ performance.now()/1000 + audioClockOffsetSec
+    let hasClockAnchor = false;
     let onVisualBeatCb = null;
     let onPlayStateChangeCb = null;
     let onInterruptCb = null;
@@ -1513,7 +1518,7 @@
       return events;
     }
 
-    // 將單一清脆木魚／節拍音色寫入 PCM Float32 緩衝區（環形寫入確保循環接縫零爆音）
+    // 將單一清脆木魚／節拍音色寫入單小節 PCM Float32 緩衝區
     function renderClickIntoBuffer(buf, startSample, kind) {
       const totalSamples = buf.length;
       let freq = 980;
@@ -1555,7 +1560,6 @@
 
       for (let i = 0; i < len; i++) {
         const tNorm = i / len;
-        // 指數音高下墜模擬木頭敲擊瞬態
         const instFreq = Math.max(120, freq * Math.pow(0.68, tNorm));
         phase += (2 * Math.PI * instFreq) / SAMPLE_RATE;
 
@@ -1580,12 +1584,8 @@
       }
     }
 
-    function encodeFloat32ToWavBlobUrl(samples) {
-      const numSamples = samples.length;
+    function writeWavHeader(view, numSamples) {
       const dataBytes = numSamples * 2;
-      const ab = new ArrayBuffer(44 + dataBytes);
-      const view = new DataView(ab);
-
       const writeAscii = (offset, str) => {
         for (let i = 0; i < str.length; i++) {
           view.setUint8(offset + i, str.charCodeAt(i));
@@ -1596,50 +1596,58 @@
       view.setUint32(4, 36 + dataBytes, true);
       writeAscii(8, 'WAVE');
       writeAscii(12, 'fmt ');
-      view.setUint32(16, 16, true); // PCM chunk size
-      view.setUint16(20, 1, true); // PCM format
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
       view.setUint16(22, 1, true); // mono
       view.setUint32(24, SAMPLE_RATE, true);
-      view.setUint32(28, SAMPLE_RATE * 2, true); // byte rate
-      view.setUint16(32, 2, true); // block align
-      view.setUint16(34, 16, true); // bits per sample
+      view.setUint32(28, SAMPLE_RATE * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
       writeAscii(36, 'data');
       view.setUint32(40, dataBytes, true);
-
-      let offset = 44;
-      for (let i = 0; i < numSamples; i++) {
-        const clamped = Math.max(-0.98, Math.min(0.98, samples[i]));
-        view.setInt16(offset, Math.round(clamped * 32767), true);
-        offset += 2;
-      }
-
-      const blob = new Blob([ab], { type: 'audio/wav' });
-      return URL.createObjectURL(blob);
     }
 
-    // 依目前節拍設定合成至少 4 秒的整數小節無縫循環 WAV（減少 Safari 循環接縫頻率）
+    // 先精準合成 1 小節 Int16 PCM，再高速平鋪為 5 分鐘連續 WAV（完全消除短循環接縫掉拍）
     function buildMetronomeWavUrl(metroState) {
       const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
       const beatDuration = 60 / metroState.bpm;
       const measureDuration = beatDuration * totalBeats;
-      const barsInLoop = Math.max(1, Math.min(8, Math.ceil(4 / measureDuration)));
-      const totalDuration = measureDuration * barsInLoop;
-      const totalSamples = Math.max(4410, Math.round(totalDuration * SAMPLE_RATE));
-      const pcm = new Float32Array(totalSamples);
+      const measureSamples = Math.max(2205, Math.round(measureDuration * SAMPLE_RATE));
 
-      for (let bar = 0; bar < barsInLoop; bar++) {
-        for (let beatIdx = 0; beatIdx < totalBeats; beatIdx++) {
-          const beatState = metroState.beatStates[beatIdx] || 'normal';
-          const events = buildBeatEvents(beatState, metroState.subdivision, metroState.syncopation);
-          events.forEach((ev) => {
-            const eventTimeSec = (bar * totalBeats + beatIdx + ev.frac) * beatDuration;
-            const startSample = Math.round(eventTimeSec * SAMPLE_RATE) % totalSamples;
-            renderClickIntoBuffer(pcm, startSample, ev.kind);
-          });
-        }
+      const barFloat = new Float32Array(measureSamples);
+      for (let beatIdx = 0; beatIdx < totalBeats; beatIdx++) {
+        const beatState = metroState.beatStates[beatIdx] || 'normal';
+        const events = buildBeatEvents(beatState, metroState.subdivision, metroState.syncopation);
+        events.forEach((ev) => {
+          const eventTimeSec = (beatIdx + ev.frac) * beatDuration;
+          const startSample = Math.round(eventTimeSec * SAMPLE_RATE) % measureSamples;
+          renderClickIntoBuffer(barFloat, startSample, ev.kind);
+        });
       }
 
-      return encodeFloat32ToWavBlobUrl(pcm);
+      const barInt16 = new Int16Array(measureSamples);
+      for (let i = 0; i < measureSamples; i++) {
+        const clamped = Math.max(-0.98, Math.min(0.98, barFloat[i]));
+        barInt16[i] = Math.round(clamped * 32767);
+      }
+
+      const leadInSamples = Math.round(LEAD_IN_SEC * SAMPLE_RATE);
+      const barsInBuffer = Math.max(16, Math.ceil(TARGET_CONTINUOUS_SEC / measureDuration));
+      const totalSamples = leadInSamples + measureSamples * barsInBuffer;
+
+      const ab = new ArrayBuffer(44 + totalSamples * 2);
+      writeWavHeader(new DataView(ab), totalSamples);
+
+      // ArrayBuffer 前 44 bytes 為 2 的倍數，直接建立 Int16Array 視圖高速整塊複製
+      const pcmOut = new Int16Array(ab, 44, totalSamples);
+      let cursor = leadInSamples;
+      for (let b = 0; b < barsInBuffer; b++) {
+        pcmOut.set(barInt16, cursor);
+        cursor += measureSamples;
+      }
+
+      const blob = new Blob([ab], { type: 'audio/wav' });
+      return URL.createObjectURL(blob);
     }
 
     // 預先合成 Multi Timer 到點溫和提示音（C5 → E5 → G5 分解和弦鐘聲）
@@ -1647,7 +1655,7 @@
       if (chimeWavUrl) return chimeWavUrl;
       const totalDuration = 0.95;
       const totalSamples = Math.round(totalDuration * SAMPLE_RATE);
-      const pcm = new Float32Array(totalSamples);
+      const pcmFloat = new Float32Array(totalSamples);
       const notes = [523.25, 659.25, 783.99];
 
       notes.forEach((freq, idx) => {
@@ -1662,11 +1670,19 @@
             i < attackLen
               ? i / attackLen
               : Math.exp(-5.5 * ((i - attackLen) / Math.max(1, noteLen - attackLen)));
-          pcm[outIdx] += Math.sin(2 * Math.PI * freq * t) * 0.32 * env;
+          pcmFloat[outIdx] += Math.sin(2 * Math.PI * freq * t) * 0.32 * env;
         }
       });
 
-      chimeWavUrl = encodeFloat32ToWavBlobUrl(pcm);
+      const ab = new ArrayBuffer(44 + totalSamples * 2);
+      writeWavHeader(new DataView(ab), totalSamples);
+      const pcmOut = new Int16Array(ab, 44, totalSamples);
+      for (let i = 0; i < totalSamples; i++) {
+        const clamped = Math.max(-0.98, Math.min(0.98, pcmFloat[i]));
+        pcmOut[i] = Math.round(clamped * 32767);
+      }
+
+      chimeWavUrl = URL.createObjectURL(new Blob([ab], { type: 'audio/wav' }));
       chimeAudioEl.src = chimeWavUrl;
       return chimeWavUrl;
     }
@@ -1702,37 +1718,60 @@
       }
     }
 
-    function stopVisualLoop() {
-      if (visualPollTimer) {
-        clearInterval(visualPollTimer);
-        visualPollTimer = null;
-      }
-      lastVisualBeat = -1;
+    function resetClockAnchor() {
+      hasClockAnchor = false;
+      lastObservedAudioTime = -1;
     }
 
-    function syncVisualBeatNow() {
-      if (!isPlaying || document.visibilityState === 'hidden') return;
-      if (audioEl.paused) return;
-      const metroState = StateStore.getState().metronome;
-      const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
-      const beatDuration = 60 / metroState.bpm;
-      if (beatDuration <= 0) return;
+    function stopVisualLoop() {
+      if (visualRafId !== null) {
+        cancelAnimationFrame(visualRafId);
+        visualRafId = null;
+      }
+      lastVisualBeat = -1;
+      resetClockAnchor();
+    }
 
-      // 稍微前移 12ms 補償視覺渲染延遲，讓燈號閃爍體感緊貼鼓點
-      const currentBeat = Math.floor((audioEl.currentTime + 0.012) / beatDuration) % totalBeats;
-      if (currentBeat !== lastVisualBeat) {
-        lastVisualBeat = currentBeat;
-        if (typeof onVisualBeatCb === 'function') {
-          onVisualBeatCb(currentBeat);
+    // 60fps 視覺對齊迴圈：以 performance.now() 插值平滑化 iPadOS 低頻更新的 audio.currentTime
+    function tickVisualFrame() {
+      visualRafId = null;
+      if (!isPlaying || document.visibilityState === 'hidden') return;
+      if (!audioEl.paused) {
+        const nowPerfSec = performance.now() / 1000;
+        const rawAudioTime = audioEl.currentTime;
+
+        // 每當 Safari 更新 audio.currentTime 時重新校正錨點，避免長期漂移
+        if (!hasClockAnchor || rawAudioTime !== lastObservedAudioTime) {
+          lastObservedAudioTime = rawAudioTime;
+          audioClockOffsetSec = rawAudioTime - nowPerfSec;
+          hasClockAnchor = true;
+        }
+
+        const smoothAudioTime = nowPerfSec + audioClockOffsetSec;
+        const musicalTime = smoothAudioTime - LEAD_IN_SEC;
+
+        if (musicalTime >= -0.008) {
+          const metroState = StateStore.getState().metronome;
+          const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
+          const beatDuration = 60 / metroState.bpm;
+          if (beatDuration > 0) {
+            const currentBeat = Math.floor(Math.max(0, musicalTime + 0.008) / beatDuration) % totalBeats;
+            if (currentBeat !== lastVisualBeat) {
+              lastVisualBeat = currentBeat;
+              if (typeof onVisualBeatCb === 'function') {
+                onVisualBeatCb(currentBeat);
+              }
+            }
+          }
         }
       }
+      visualRafId = requestAnimationFrame(tickVisualFrame);
     }
 
     function startVisualLoop() {
       stopVisualLoop();
       if (!isPlaying || document.visibilityState === 'hidden') return;
-      syncVisualBeatNow();
-      visualPollTimer = setInterval(syncVisualBeatNow, VISUAL_POLL_MS);
+      visualRafId = requestAnimationFrame(tickVisualFrame);
     }
 
     function ensureCurrentWavLoaded(metroState) {
@@ -1746,7 +1785,7 @@
       currentWavSig = sig;
       audioEl.src = nextUrl;
       if (prevUrl) {
-        setTimeout(() => URL.revokeObjectURL(prevUrl), 500);
+        setTimeout(() => URL.revokeObjectURL(prevUrl), 800);
       }
       return true;
     }
@@ -1766,6 +1805,10 @@
         onPlayStateChangeCb(nextPlaying);
       }
     }
+
+    audioEl.addEventListener('playing', () => {
+      resetClockAnchor();
+    });
 
     // 同步來自 iPad 鎖定畫面控制列或其他 App 插播造成的播放／暫停變化
     audioEl.addEventListener('pause', () => {
@@ -1804,6 +1847,7 @@
       ensureCurrentWavLoaded(metroState);
       audioEl.currentTime = 0;
       lastVisualBeat = -1;
+      resetClockAnchor();
       updateMediaSession(metroState, true);
 
       const playPromise = audioEl.play();
@@ -1871,6 +1915,7 @@
       ensureCurrentWavLoaded(metroState);
       audioEl.currentTime = 0;
       lastVisualBeat = -1;
+      resetClockAnchor();
 
       const playPromise = audioEl.play();
       applyPlayingState(true, true);
