@@ -1394,303 +1394,60 @@
   })();
 
   /* ==========================================================================
-   * 3.5 高精度離線節拍器引擎（MetronomeEngine）
-   *     採用 Web Audio API Lookahead 排程，支援 BPM、拍號、音符細分、切分與互動拍點
-   *     並針對 iPadOS / Safari 鎖屏喚醒後 AudioContext interrupted 與時鐘飄移完整防護
+   * 3.5 離線動態 WAV ＋ 原生 <audio loop> 節拍器引擎（MetronomeEngine）
+   *     純前端即時合成 PCM WAV 並交由原生媒體管線循環播放：
+   *     - iPadOS 螢幕自動變暗／鎖定後可持續穩定發聲（並支援鎖定畫面 MediaSession 控制）
+   *     - 喚醒後視覺拍點直接對齊 audio.currentTime，徹底根除 Web Audio 鎖屏凍結問題
    * ========================================================================== */
   const MetronomeEngine = (() => {
-    let audioCtx = null;
+    const SAMPLE_RATE = 44100;
+    const VISUAL_POLL_MS = 24;
+
+    const audioEl = new Audio();
+    audioEl.loop = true;
+    audioEl.preload = 'auto';
+    audioEl.playsInline = true;
+    audioEl.setAttribute('playsinline', '');
+    audioEl.setAttribute('webkit-playsinline', '');
+
+    const chimeAudioEl = new Audio();
+    chimeAudioEl.preload = 'auto';
+    chimeAudioEl.playsInline = true;
+    chimeAudioEl.setAttribute('playsinline', '');
+    chimeAudioEl.setAttribute('webkit-playsinline', '');
+
     let isPlaying = false;
-    let schedulerTimer = null;
-    let recoveryCheckTimer = null;
-    let nextBeatTime = 0;
-    let currentBeatIndex = 0;
-    const visualTimers = new Set();
+    let isSwappingSrc = false;
+    let currentWavUrl = null;
+    let currentWavSig = '';
+    let chimeWavUrl = null;
+    let chimeUnlocked = false;
+    let visualPollTimer = null;
+    let lastVisualBeat = -1;
     let onVisualBeatCb = null;
     let onPlayStateChangeCb = null;
     let onInterruptCb = null;
     let tapTimestamps = [];
 
-    // iPadOS 鎖屏恢復狀態
-    let ctxNeedsRebuild = false; // 曾進入背景／偵測到時鐘凍結，下次手勢強制重建全新 AudioContext
-    let awaitingGestureResume = false; // 等待使用者點螢幕任一處後自動續播
-    let gestureListenerInstalled = false;
-    let stallGraceUntil = 0; // 啟動／恢復後的時鐘偵測寬限期
-    let clockProbeCtx = 0;
-    let clockProbePerf = 0;
-
-    const LOOKAHEAD_MS = 25;
-    const SCHEDULE_AHEAD_SEC = 0.12;
-    const STALL_GRACE_MS = 1500;
-    const STALL_LIMIT_MS = 700;
-    // 這些按鈕自己會處理啟動，點它們時不觸發「點任一處續播」，避免啟動後又被按鈕立刻關掉
-    const GESTURE_RESUME_EXCLUDE = '#btn-metro-play, #btn-circle-auto-toggle';
-
-    function clearVisualTimers() {
-      visualTimers.forEach((id) => clearTimeout(id));
-      visualTimers.clear();
-    }
-
-    // 播放 1 sample 靜音緩衝，可靠喚醒 iOS / iPadOS WebKit 音訊硬體通道
-    function playSilentUnlockBuffer(ctx) {
-      if (!ctx || ctx.state === 'closed') return;
-      try {
-        const buf = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(ctx.destination);
-        src.start(0);
-      } catch (_err) {
-        // 靜默忽略
-      }
-    }
-
-    function bindAudioStateListener(ctx) {
-      ctx.onstatechange = () => {
-        if (ctx !== audioCtx) return;
-        if (ctx.state === 'interrupted' || ctx.state === 'suspended') {
-          ctxNeedsRebuild = true;
-        } else if (isPlaying && ctx.state === 'running') {
-          if (nextBeatTime < ctx.currentTime - 0.5 || nextBeatTime > ctx.currentTime + 2) {
-            nextBeatTime = ctx.currentTime + 0.05;
-          }
-        }
-      };
-    }
-
-    function resetClockProbe() {
-      clockProbeCtx = audioCtx ? audioCtx.currentTime : 0;
-      clockProbePerf = performance.now();
-    }
-
-    function createFreshAudioContext() {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-
-      // Safari 16.4+ Audio Session API：宣告為播放類音訊，降低被系統中斷機率（不支援時自動略過）
+    function configureAudioSession() {
+      // Safari 16.4+ Audio Session API：宣告為媒體播放，鎖屏與靜音開關下皆可持續發聲
       try {
         if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
           navigator.audioSession.type = 'playback';
         }
       } catch (_err) {
-        // 忽略
-      }
-
-      const oldCtx = audioCtx;
-      let freshCtx = null;
-      try {
-        freshCtx = new AudioCtx();
-      } catch (err) {
-        console.warn('建立 AudioContext 失敗，沿用舊體：', err);
-        return audioCtx;
-      }
-
-      // 先建立新體再非同步關閉舊體，避免建立失敗時完全沒有可用音訊
-      if (oldCtx && oldCtx.state !== 'closed') {
-        try {
-          oldCtx.onstatechange = null;
-          oldCtx.close().catch(() => {});
-        } catch (_err) {
-          // 忽略關閉例外
-        }
-      }
-
-      audioCtx = freshCtx;
-      bindAudioStateListener(audioCtx);
-      ctxNeedsRebuild = false;
-      resetClockProbe();
-      // 播放中重建（例如計時器觸發解鎖）時，轉換到新音訊時間軸，避免下一拍落在遠方永遠等不到
-      if (isPlaying) {
-        clearVisualTimers();
-        nextBeatTime = audioCtx.currentTime + 0.06;
-        stallGraceUntil = performance.now() + STALL_GRACE_MS;
-      }
-      return audioCtx;
-    }
-
-    function ensureAudioContext(fromUserGesture = false) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-
-      // iPadOS 鎖屏喚醒後 AudioContext 可能卡在 'interrupted'／'suspended'，
-      // 甚至回報 'running' 但音訊時鐘已凍結（殭屍狀態）。
-      // 只要是使用者手勢且不確定健康，就直接重建全新 AudioContext，最可靠
-      const needsRebuild =
-        !audioCtx ||
-        audioCtx.state === 'closed' ||
-        (fromUserGesture && (ctxNeedsRebuild || audioCtx.state !== 'running'));
-
-      if (needsRebuild) {
-        createFreshAudioContext();
-      }
-      if (!audioCtx) return null;
-
-      if (audioCtx.state !== 'running') {
-        audioCtx.resume().catch(() => {});
-      }
-
-      if (fromUserGesture) {
-        playSilentUnlockBuffer(audioCtx);
-      }
-      return audioCtx;
-    }
-
-    // 是否為「殭屍」音訊時鐘：currentTime 超過門檻時間未前進
-    function isClockStalled() {
-      if (!audioCtx) return true;
-      const nowPerf = performance.now();
-      const ctxT = audioCtx.currentTime;
-      if (ctxT > clockProbeCtx + 0.002) {
-        clockProbeCtx = ctxT;
-        clockProbePerf = nowPerf;
-        return false;
-      }
-      return nowPerf - clockProbePerf > STALL_LIMIT_MS;
-    }
-
-    function removeGestureResumeListener() {
-      if (!gestureListenerInstalled) return;
-      gestureListenerInstalled = false;
-      document.removeEventListener('touchend', handleGestureResume, true);
-      document.removeEventListener('click', handleGestureResume, true);
-      document.removeEventListener('keydown', handleGestureResume, true);
-    }
-
-    // 使用者點螢幕任一處（pointerup / touchend 屬 iOS 合法音訊解鎖手勢）時，重建音訊並自動續播
-    function handleGestureResume(e) {
-      if (!awaitingGestureResume) {
-        removeGestureResumeListener();
-        return;
-      }
-      const target = e && e.target;
-      const hitExcluded =
-        target && typeof target.closest === 'function' && target.closest(GESTURE_RESUME_EXCLUDE);
-      removeGestureResumeListener();
-      awaitingGestureResume = false;
-      if (hitExcluded) {
-        // 交給該按鈕自己的 click 處理啟動（此時 ctxNeedsRebuild 仍為 true，會重建全新音訊）
-        return;
-      }
-      start();
-    }
-
-    function installGestureResumeListener() {
-      if (gestureListenerInstalled) return;
-      gestureListenerInstalled = true;
-      document.addEventListener('touchend', handleGestureResume, true);
-      document.addEventListener('click', handleGestureResume, true);
-      document.addEventListener('keydown', handleGestureResume, true);
-    }
-
-    // 系統不允許自動恢復音訊時：乾淨停止排程、按鈕復位，並等待下一次點擊任一處自動續播
-    function enterAwaitGestureResume(message) {
-      const wasPlaying = isPlaying;
-      if (schedulerTimer) {
-        clearInterval(schedulerTimer);
-        schedulerTimer = null;
-      }
-      if (recoveryCheckTimer) {
-        clearTimeout(recoveryCheckTimer);
-        recoveryCheckTimer = null;
-      }
-      clearVisualTimers();
-      isPlaying = false;
-      ctxNeedsRebuild = true;
-
-      if (wasPlaying) {
-        awaitingGestureResume = true;
-        installGestureResumeListener();
-      }
-
-      WakeLockManager.syncWakeLock();
-      if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
-      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(false);
-      if (wasPlaying && message && typeof onInterruptCb === 'function') {
-        onInterruptCb(message);
+        // 不支援時略過
       }
     }
 
-    function unlockFromGesture() {
-      ensureAudioContext(true);
-    }
-
-    // 合成清脆木魚／機械節拍音色（純 Web Audio，完全離線）
-    function playTone(time, kind) {
-      if (!audioCtx || audioCtx.state === 'closed') return;
-
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-
-      let freq = 960;
-      let peakGain = 0.42;
-      let duration = 0.036;
-      let wave = 'triangle';
-
-      if (kind === 'strong') {
-        freq = 1520;
-        peakGain = 0.65;
-        duration = 0.045;
-        wave = 'triangle';
-      } else if (kind === 'normal') {
-        freq = 980;
-        peakGain = 0.42;
-        duration = 0.035;
-        wave = 'triangle';
-      } else if (kind === 'sync') {
-        // 切分強調音：清亮高辨識度
-        freq = 1280;
-        peakGain = 0.56;
-        duration = 0.04;
-        wave = 'sine';
-      } else if (kind === 'soft') {
-        freq = 760;
-        peakGain = 0.18;
-        duration = 0.024;
-        wave = 'sine';
-      } else {
-        // subdivision 弱細分音
-        freq = 660;
-        peakGain = 0.22;
-        duration = 0.022;
-        wave = 'sine';
-      }
-
-      osc.type = wave;
-      osc.frequency.setValueAtTime(freq, time);
-      // 極短的音高下墜包絡，模擬木頭敲擊瞬態
-      osc.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.68), time + duration);
-
-      gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.linearRampToValueAtTime(peakGain, time + 0.0025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-
-      osc.start(time);
-      osc.stop(time + duration + 0.01);
-    }
-
-    // Multi Timer 到點溫和提示音（C5 → E5 → G5 柔和分解和弦鐘聲）
-    function playTimerDoneChime() {
-      const ctx = ensureAudioContext(false);
-      if (!ctx || ctx.state !== 'running') return;
-      const baseTime = ctx.currentTime + 0.02;
-      const notes = [523.25, 659.25, 783.99];
-      notes.forEach((freq, idx) => {
-        const t = baseTime + idx * 0.13;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.28, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.58);
-      });
+    function getMetroSignature(metroState) {
+      return [
+        metroState.bpm,
+        metroState.timeSignature,
+        metroState.subdivision,
+        metroState.syncopation,
+        (metroState.beatStates || []).join(',')
+      ].join('|');
     }
 
     // 計算單一拍內的所有音符與切分時間偏移（相對於該拍起始點 0..1 比例）
@@ -1701,7 +1458,6 @@
       const baseKind = beatState === 'strong' ? 'strong' : 'normal';
 
       if (syncopation === 'offbeat') {
-        // 反拍切分：正拍輕底拍（強拍稍清亮），後半拍 50% 發出鮮明切分強調音
         events.push({ frac: 0, kind: beatState === 'strong' ? 'normal' : 'soft' });
         events.push({ frac: 0.5, kind: 'sync' });
         if (subdivision === 'sixteenth') {
@@ -1715,7 +1471,6 @@
       }
 
       if (syncopation === 'dotted') {
-        // 附點切分：0% 正拍 + 75%（附點八分後之十六分切分點）清脆強調
         events.push({ frac: 0, kind: baseKind });
         events.push({ frac: 0.75, kind: 'sync' });
         if (subdivision === 'sixteenth') {
@@ -1728,7 +1483,6 @@
       }
 
       if (syncopation === 'swing') {
-        // Swing 搖擺：2:1 三連音搖擺（0% + 66.67% 延後反拍）
         events.push({ frac: 0, kind: baseKind });
         events.push({ frac: 2 / 3, kind: beatState === 'sync' ? 'sync' : 'normal' });
         if (subdivision === 'triplet') {
@@ -1737,7 +1491,7 @@
         return events;
       }
 
-      // straight（直拍）：若個別拍點被設為「切分 (sync)」，則該拍正拍柔和＋後半拍 50% 強調
+      // straight（直拍）
       if (beatState === 'sync') {
         events.push({ frac: 0, kind: 'soft' });
         events.push({ frac: 0.5, kind: 'sync' });
@@ -1759,192 +1513,403 @@
       return events;
     }
 
-    function scheduleBeat(beatIdx, beatTime, metroState) {
-      const beatDuration = 60 / metroState.bpm;
-      const beatState = metroState.beatStates[beatIdx] || 'normal';
-      const events = buildBeatEvents(beatState, metroState.subdivision, metroState.syncopation);
+    // 將單一清脆木魚／節拍音色寫入 PCM Float32 緩衝區（環形寫入確保循環接縫零爆音）
+    function renderClickIntoBuffer(buf, startSample, kind) {
+      const totalSamples = buf.length;
+      let freq = 980;
+      let peakGain = 0.48;
+      let duration = 0.035;
+      let wave = 'triangle';
 
-      events.forEach((ev) => {
-        playTone(beatTime + ev.frac * beatDuration, ev.kind);
-      });
+      if (kind === 'strong') {
+        freq = 1520;
+        peakGain = 0.72;
+        duration = 0.045;
+        wave = 'triangle';
+      } else if (kind === 'normal') {
+        freq = 980;
+        peakGain = 0.48;
+        duration = 0.035;
+        wave = 'triangle';
+      } else if (kind === 'sync') {
+        freq = 1280;
+        peakGain = 0.62;
+        duration = 0.04;
+        wave = 'sine';
+      } else if (kind === 'soft') {
+        freq = 760;
+        peakGain = 0.22;
+        duration = 0.024;
+        wave = 'sine';
+      } else {
+        freq = 660;
+        peakGain = 0.26;
+        duration = 0.022;
+        wave = 'sine';
+      }
 
-      // 精準排程視覺拍點閃爍（對齊音訊時鐘）
-      const delayMs = Math.max(0, (beatTime - audioCtx.currentTime) * 1000);
-      const timerId = setTimeout(() => {
-        visualTimers.delete(timerId);
-        if (isPlaying && typeof onVisualBeatCb === 'function') {
-          onVisualBeatCb(beatIdx);
+      const len = Math.max(1, Math.round(duration * SAMPLE_RATE));
+      const attackLen = Math.max(1, Math.round(0.0025 * SAMPLE_RATE));
+      const tailFadeLen = Math.max(1, Math.round(0.0015 * SAMPLE_RATE));
+      let phase = 0;
+
+      for (let i = 0; i < len; i++) {
+        const tNorm = i / len;
+        // 指數音高下墜模擬木頭敲擊瞬態
+        const instFreq = Math.max(120, freq * Math.pow(0.68, tNorm));
+        phase += (2 * Math.PI * instFreq) / SAMPLE_RATE;
+
+        const rawWave =
+          wave === 'triangle'
+            ? (2 / Math.PI) * Math.asin(Math.sin(phase))
+            : Math.sin(phase);
+
+        let env;
+        if (i < attackLen) {
+          env = i / attackLen;
+        } else {
+          const decayNorm = (i - attackLen) / Math.max(1, len - attackLen);
+          env = Math.exp(-6.5 * decayNorm);
         }
-      }, delayMs);
-      visualTimers.add(timerId);
+        if (i > len - tailFadeLen) {
+          env *= (len - i) / tailFadeLen;
+        }
+
+        const idx = (startSample + i) % totalSamples;
+        buf[idx] += rawWave * peakGain * env;
+      }
     }
 
-    function scheduler() {
-      if (!isPlaying || !audioCtx) return;
-      // 背景／鎖屏期間不排程，等回到前景再由 handleForegroundReturn 檢查健康度
-      if (document.visibilityState === 'hidden') return;
+    function encodeFloat32ToWavBlobUrl(samples) {
+      const numSamples = samples.length;
+      const dataBytes = numSamples * 2;
+      const ab = new ArrayBuffer(44 + dataBytes);
+      const view = new DataView(ab);
 
-      const inGrace = performance.now() < stallGraceUntil;
-
-      // 音訊被系統暫停或中斷：寬限期內等待 resume，逾時則改為「點任一處續播」，絕不假播放卡死
-      if (audioCtx.state !== 'running') {
-        if (!inGrace) {
-          enterAwaitGestureResume('節拍器音訊被系統暫停，點螢幕任一處即可繼續');
+      const writeAscii = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
         }
-        return;
+      };
+
+      writeAscii(0, 'RIFF');
+      view.setUint32(4, 36 + dataBytes, true);
+      writeAscii(8, 'WAVE');
+      writeAscii(12, 'fmt ');
+      view.setUint32(16, 16, true); // PCM chunk size
+      view.setUint16(20, 1, true); // PCM format
+      view.setUint16(22, 1, true); // mono
+      view.setUint32(24, SAMPLE_RATE, true);
+      view.setUint32(28, SAMPLE_RATE * 2, true); // byte rate
+      view.setUint16(32, 2, true); // block align
+      view.setUint16(34, 16, true); // bits per sample
+      writeAscii(36, 'data');
+      view.setUint32(40, dataBytes, true);
+
+      let offset = 44;
+      for (let i = 0; i < numSamples; i++) {
+        const clamped = Math.max(-0.98, Math.min(0.98, samples[i]));
+        view.setInt16(offset, Math.round(clamped * 32767), true);
+        offset += 2;
       }
 
-      // 殭屍時鐘看門狗：狀態顯示 running 但 currentTime 凍結 → 立即停止並等待手勢重建
-      if (isClockStalled()) {
-        if (!inGrace) {
-          enterAwaitGestureResume('節拍器音訊時鐘已凍結，點螢幕任一處即可繼續');
+      const blob = new Blob([ab], { type: 'audio/wav' });
+      return URL.createObjectURL(blob);
+    }
+
+    // 依目前節拍設定合成至少 4 秒的整數小節無縫循環 WAV（減少 Safari 循環接縫頻率）
+    function buildMetronomeWavUrl(metroState) {
+      const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
+      const beatDuration = 60 / metroState.bpm;
+      const measureDuration = beatDuration * totalBeats;
+      const barsInLoop = Math.max(1, Math.min(8, Math.ceil(4 / measureDuration)));
+      const totalDuration = measureDuration * barsInLoop;
+      const totalSamples = Math.max(4410, Math.round(totalDuration * SAMPLE_RATE));
+      const pcm = new Float32Array(totalSamples);
+
+      for (let bar = 0; bar < barsInLoop; bar++) {
+        for (let beatIdx = 0; beatIdx < totalBeats; beatIdx++) {
+          const beatState = metroState.beatStates[beatIdx] || 'normal';
+          const events = buildBeatEvents(beatState, metroState.subdivision, metroState.syncopation);
+          events.forEach((ev) => {
+            const eventTimeSec = (bar * totalBeats + beatIdx + ev.frac) * beatDuration;
+            const startSample = Math.round(eventTimeSec * SAMPLE_RATE) % totalSamples;
+            renderClickIntoBuffer(pcm, startSample, ev.kind);
+          });
         }
-        return;
       }
 
-      const now = audioCtx.currentTime;
-      // 時間軸錯位保護：下一拍不可能超過 2 秒後（40 BPM 一拍也只有 1.5 秒），若發生則立即對齊
-      if (nextBeatTime > now + 2) {
-        nextBeatTime = now + 0.05;
-      }
-      // 鎖屏／切回前景後的時鐘飄移保護：若落後超過 0.5 秒直接對齊當前時間
-      if (nextBeatTime < now - 0.5) {
-        nextBeatTime = now + 0.05;
-      }
+      return encodeFloat32ToWavBlobUrl(pcm);
+    }
 
+    // 預先合成 Multi Timer 到點溫和提示音（C5 → E5 → G5 分解和弦鐘聲）
+    function ensureChimeWavUrl() {
+      if (chimeWavUrl) return chimeWavUrl;
+      const totalDuration = 0.95;
+      const totalSamples = Math.round(totalDuration * SAMPLE_RATE);
+      const pcm = new Float32Array(totalSamples);
+      const notes = [523.25, 659.25, 783.99];
+
+      notes.forEach((freq, idx) => {
+        const startSample = Math.round(idx * 0.13 * SAMPLE_RATE);
+        const noteLen = Math.round(0.55 * SAMPLE_RATE);
+        const attackLen = Math.round(0.015 * SAMPLE_RATE);
+        for (let i = 0; i < noteLen; i++) {
+          const outIdx = startSample + i;
+          if (outIdx >= totalSamples) break;
+          const t = i / SAMPLE_RATE;
+          const env =
+            i < attackLen
+              ? i / attackLen
+              : Math.exp(-5.5 * ((i - attackLen) / Math.max(1, noteLen - attackLen)));
+          pcm[outIdx] += Math.sin(2 * Math.PI * freq * t) * 0.32 * env;
+        }
+      });
+
+      chimeWavUrl = encodeFloat32ToWavBlobUrl(pcm);
+      chimeAudioEl.src = chimeWavUrl;
+      return chimeWavUrl;
+    }
+
+    function updateMediaSession(metroState, playing) {
+      if (!('mediaSession' in navigator)) return;
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: `節拍器 ${metroState.bpm} BPM（${metroState.timeSignature}）`,
+          artist: '吉他三和弦練習器',
+          album: 'Guitar Triad Trainer'
+        });
+        navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      } catch (_err) {
+        // 忽略不支援 MediaMetadata 的瀏覽器
+      }
+    }
+
+    function initMediaSessionHandlers() {
+      if (!('mediaSession' in navigator)) return;
+      try {
+        navigator.mediaSession.setActionHandler('play', () => {
+          start();
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+          stop();
+        });
+        navigator.mediaSession.setActionHandler('stop', () => {
+          stop();
+        });
+      } catch (_err) {
+        // 忽略部分不支援的 action
+      }
+    }
+
+    function stopVisualLoop() {
+      if (visualPollTimer) {
+        clearInterval(visualPollTimer);
+        visualPollTimer = null;
+      }
+      lastVisualBeat = -1;
+    }
+
+    function syncVisualBeatNow() {
+      if (!isPlaying || document.visibilityState === 'hidden') return;
+      if (audioEl.paused) return;
       const metroState = StateStore.getState().metronome;
       const totalBeats = TIME_SIGNATURE_BEATS[metroState.timeSignature] || 4;
       const beatDuration = 60 / metroState.bpm;
+      if (beatDuration <= 0) return;
 
-      let guardCount = 0;
-      while (nextBeatTime < now + SCHEDULE_AHEAD_SEC && guardCount < 8) {
-        const safeBeat = currentBeatIndex % totalBeats;
-        scheduleBeat(safeBeat, nextBeatTime, metroState);
-        nextBeatTime += beatDuration;
-        currentBeatIndex = (safeBeat + 1) % totalBeats;
-        guardCount += 1;
-      }
-    }
-
-    function handleForegroundReturn() {
-      if (!isPlaying || !audioCtx) return;
-      clearVisualTimers();
-
-      if (recoveryCheckTimer) {
-        clearTimeout(recoveryCheckTimer);
-        recoveryCheckTimer = null;
-      }
-
-      // 先嘗試非手勢恢復（部分情況 iPadOS 允許），再用「時鐘是否真的有前進」驗證，而不是只看 state
-      if (audioCtx.state !== 'running') {
-        audioCtx.resume().catch(() => {});
-      }
-
-      const probeCtx = audioCtx;
-      const t0 = probeCtx.currentTime;
-      const p0 = performance.now();
-
-      recoveryCheckTimer = setTimeout(() => {
-        recoveryCheckTimer = null;
-        if (!isPlaying || audioCtx !== probeCtx) return;
-
-        const ctxAdvanced = probeCtx.currentTime - t0;
-        const realElapsed = (performance.now() - p0) / 1000;
-        const healthy =
-          probeCtx.state === 'running' && realElapsed > 0 && ctxAdvanced > realElapsed * 0.5;
-
-        if (healthy) {
-          // 快速恢復成功：對齊音訊時鐘後繼續排程
-          ctxNeedsRebuild = false;
-          resetClockProbe();
-          stallGraceUntil = performance.now() + STALL_GRACE_MS;
-          nextBeatTime = probeCtx.currentTime + 0.05;
-          scheduler();
-        } else {
-          // 系統不允許自動恢復（interrupted／suspended／殭屍時鐘）→ 等待點任一處自動重建續播
-          enterAwaitGestureResume('螢幕已喚醒：點螢幕任一處即可繼續節拍');
+      // 稍微前移 12ms 補償視覺渲染延遲，讓燈號閃爍體感緊貼鼓點
+      const currentBeat = Math.floor((audioEl.currentTime + 0.012) / beatDuration) % totalBeats;
+      if (currentBeat !== lastVisualBeat) {
+        lastVisualBeat = currentBeat;
+        if (typeof onVisualBeatCb === 'function') {
+          onVisualBeatCb(currentBeat);
         }
-      }, 450);
+      }
     }
+
+    function startVisualLoop() {
+      stopVisualLoop();
+      if (!isPlaying || document.visibilityState === 'hidden') return;
+      syncVisualBeatNow();
+      visualPollTimer = setInterval(syncVisualBeatNow, VISUAL_POLL_MS);
+    }
+
+    function ensureCurrentWavLoaded(metroState) {
+      const sig = getMetroSignature(metroState);
+      if (sig === currentWavSig && currentWavUrl) {
+        return false;
+      }
+      const nextUrl = buildMetronomeWavUrl(metroState);
+      const prevUrl = currentWavUrl;
+      currentWavUrl = nextUrl;
+      currentWavSig = sig;
+      audioEl.src = nextUrl;
+      if (prevUrl) {
+        setTimeout(() => URL.revokeObjectURL(prevUrl), 500);
+      }
+      return true;
+    }
+
+    function applyPlayingState(nextPlaying, notify = true) {
+      isPlaying = nextPlaying;
+      const metroState = StateStore.getState().metronome;
+      updateMediaSession(metroState, nextPlaying);
+      if (nextPlaying) {
+        startVisualLoop();
+      } else {
+        stopVisualLoop();
+        if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
+      }
+      WakeLockManager.syncWakeLock();
+      if (notify && typeof onPlayStateChangeCb === 'function') {
+        onPlayStateChangeCb(nextPlaying);
+      }
+    }
+
+    // 同步來自 iPad 鎖定畫面控制列或其他 App 插播造成的播放／暫停變化
+    audioEl.addEventListener('pause', () => {
+      if (isSwappingSrc) return;
+      if (isPlaying) {
+        applyPlayingState(false, true);
+      }
+    });
+
+    audioEl.addEventListener('play', () => {
+      if (isSwappingSrc) return;
+      if (!isPlaying) {
+        applyPlayingState(true, true);
+      }
+    });
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        clearVisualTimers();
-        // 一旦進入背景／鎖屏，下一次手動啟動一律重建全新 AudioContext（除非快速恢復驗證為健康）
-        ctxNeedsRebuild = true;
+        stopVisualLoop();
         if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
       } else if (document.visibilityState === 'visible') {
-        handleForegroundReturn();
+        if (isPlaying && !audioEl.paused) {
+          startVisualLoop();
+        } else if (isPlaying && audioEl.paused) {
+          applyPlayingState(false, true);
+        }
       }
     });
 
-    window.addEventListener('pageshow', (e) => {
-      if (e && e.persisted) ctxNeedsRebuild = true;
-      handleForegroundReturn();
-    });
+    function syncSettings(metroState) {
+      if (!isPlaying) return;
+      const sig = getMetroSignature(metroState);
+      if (sig === currentWavSig) return;
 
-    // iPadOS 主畫面獨立 PWA 有時喚醒僅觸發 focus 未觸發 visibilitychange，一併納入恢復檢查
-    window.addEventListener('focus', () => {
-      if (isPlaying && !recoveryCheckTimer) {
-        handleForegroundReturn();
+      isSwappingSrc = true;
+      ensureCurrentWavLoaded(metroState);
+      audioEl.currentTime = 0;
+      lastVisualBeat = -1;
+      updateMediaSession(metroState, true);
+
+      const playPromise = audioEl.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            isSwappingSrc = false;
+            startVisualLoop();
+          })
+          .catch(() => {
+            isSwappingSrc = false;
+            applyPlayingState(false, true);
+          });
+      } else {
+        isSwappingSrc = false;
+        startVisualLoop();
       }
-    });
+    }
+
+    function unlockFromGesture() {
+      configureAudioSession();
+      if (chimeUnlocked) return;
+      ensureChimeWavUrl();
+      try {
+        chimeAudioEl.muted = true;
+        const p = chimeAudioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            chimeAudioEl.pause();
+            chimeAudioEl.currentTime = 0;
+            chimeAudioEl.muted = false;
+            chimeUnlocked = true;
+          }).catch(() => {
+            chimeAudioEl.muted = false;
+          });
+        } else {
+          chimeAudioEl.pause();
+          chimeAudioEl.currentTime = 0;
+          chimeAudioEl.muted = false;
+          chimeUnlocked = true;
+        }
+      } catch (_err) {
+        chimeAudioEl.muted = false;
+      }
+    }
+
+    function playTimerDoneChime() {
+      configureAudioSession();
+      ensureChimeWavUrl();
+      try {
+        chimeAudioEl.muted = false;
+        chimeAudioEl.currentTime = 0;
+        chimeAudioEl.play().catch(() => {});
+      } catch (_err) {
+        // 靜默忽略
+      }
+    }
 
     function start() {
-      awaitingGestureResume = false;
-      removeGestureResumeListener();
+      configureAudioSession();
+      const metroState = StateStore.getState().metronome;
+      initMediaSessionHandlers();
 
-      const ctx = ensureAudioContext(true);
-      if (!ctx) {
-        return { ok: false, reason: '此瀏覽器不支援 Web Audio 節拍器' };
+      isSwappingSrc = true;
+      ensureCurrentWavLoaded(metroState);
+      audioEl.currentTime = 0;
+      lastVisualBeat = -1;
+
+      const playPromise = audioEl.play();
+      applyPlayingState(true, true);
+
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            isSwappingSrc = false;
+            if (isPlaying) startVisualLoop();
+          })
+          .catch(() => {
+            isSwappingSrc = false;
+            applyPlayingState(false, true);
+            if (typeof onInterruptCb === 'function') {
+              onInterruptCb('瀏覽器暫時阻擋自動播放，請再點一次 ▶ 開始');
+            }
+          });
+      } else {
+        isSwappingSrc = false;
       }
-      if (isPlaying) return { ok: true };
 
-      if (schedulerTimer) {
-        clearInterval(schedulerTimer);
-        schedulerTimer = null;
-      }
-
-      isPlaying = true;
-      currentBeatIndex = 0;
-      resetClockProbe();
-      stallGraceUntil = performance.now() + STALL_GRACE_MS;
-      nextBeatTime = ctx.currentTime + 0.04;
-      scheduler();
-      schedulerTimer = setInterval(scheduler, LOOKAHEAD_MS);
-
-      // 啟動後確認 iOS 音訊已進入 running（避免第一次點擊時仍在非同步 resume 中漏排第一拍）
-      setTimeout(() => {
-        if (!isPlaying || !audioCtx) return;
-        if (audioCtx.state !== 'running') {
-          audioCtx.resume().catch(() => {});
-        } else if (nextBeatTime < audioCtx.currentTime - 0.3) {
-          nextBeatTime = audioCtx.currentTime + 0.04;
-        }
-      }, 180);
-
-      WakeLockManager.syncWakeLock();
-      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(true);
       return { ok: true };
     }
 
     function stop() {
-      if (recoveryCheckTimer) {
-        clearTimeout(recoveryCheckTimer);
-        recoveryCheckTimer = null;
+      isSwappingSrc = true;
+      try {
+        audioEl.pause();
+        audioEl.currentTime = 0;
+      } catch (_err) {
+        // 忽略
       }
-      awaitingGestureResume = false;
-      removeGestureResumeListener();
-      if (!isPlaying) return;
-      isPlaying = false;
-      if (schedulerTimer) {
-        clearInterval(schedulerTimer);
-        schedulerTimer = null;
+      isSwappingSrc = false;
+      if (isPlaying) {
+        applyPlayingState(false, true);
+      } else {
+        stopVisualLoop();
+        if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
       }
-      clearVisualTimers();
-      WakeLockManager.syncWakeLock();
-      if (typeof onVisualBeatCb === 'function') onVisualBeatCb(-1);
-      if (typeof onPlayStateChangeCb === 'function') onPlayStateChangeCb(false);
     }
 
     function toggle() {
@@ -1957,7 +1922,7 @@
     }
 
     function tapTempo() {
-      ensureAudioContext(true);
+      configureAudioSession();
       const now = performance.now();
       if (tapTimestamps.length > 0 && now - tapTimestamps[tapTimestamps.length - 1] > 2400) {
         tapTimestamps = [];
@@ -1982,10 +1947,11 @@
       stop,
       toggle,
       tapTempo,
+      syncSettings,
       unlockFromGesture,
       playTimerDoneChime,
       isPlaying: () => isPlaying,
-      isAwaitingGestureResume: () => awaitingGestureResume,
+      isAwaitingGestureResume: () => false,
       onVisualBeat: (fn) => {
         onVisualBeatCb = fn;
       },
@@ -4178,6 +4144,7 @@
       elMetroBeatPads.appendChild(pad);
     });
 
+    MetronomeEngine.syncSettings(metro);
     updateMetronomePlayUi(MetronomeEngine.isPlaying());
   }
 

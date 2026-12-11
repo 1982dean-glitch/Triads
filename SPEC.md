@@ -77,13 +77,13 @@
    * 位於指板卡片左下角「`⇅ 行進控制 ▾`」右側，採互斥展開設計（展開其中一個抽屜時自動收合另一個），一般模式與「清爽放大模式」皆可單手展開操作各組計時器、連播與跳轉課表頁。
    * 任意計時器執行中時，收合狀態的按鈕直接顯示即時倒數（例如 `⏱ 04:58 ▾`）與醒目綠框，練琴不遮擋指板也能隨時掌握剩餘時間。
 
-## 8. iPadOS 螢幕鎖定與音訊恢復防護（`WakeLockManager` & `MetronomeEngine`）
+## 8. iPadOS 鎖屏續播節拍器與防休眠架構（`WakeLockManager` & `MetronomeEngine`）
 
 1. **Screen Wake Lock 自動防休眠**：節拍器播放或任意 Multi Timer 倒數中自動呼叫 `navigator.wakeLock.request('screen')` 防止練琴中途自動黑屏，停止後自動釋放並於切回前景時重新申請。
-2. **iPadOS `interrupted`／殭屍時鐘偵測與強制重建**：
-   * 進入背景（`visibilitychange`）、`pageshow` 或 `AudioContext` 狀態變為 `interrupted`／`suspended` 時標記 `ctxNeedsRebuild = true`，下一次手勢啟動前一律先建立全新 `AudioContext`（並設定 `navigator.audioSession.type = 'playback'` 與播放 1-sample 靜音緩衝解鎖），再非同步關閉舊實體。
-   * 針對 iPadOS 鎖屏喚醒後「`state === 'running'` 但 `currentTime` 實際已凍結」之殭屍音訊情境，加入 `isClockStalled()` 實測時鐘看門狗與喚醒後 450ms 實際時間推進驗證（同時涵蓋 `visibilitychange`、`pageshow`、`window.focus`）。
-3. **時鐘飄移保護與「點螢幕任一處自動續播」**：`scheduler()` 具備過去與未來時間軸錯位修正（`nextBeatTime < now - 0.5` 或 `nextBeatTime > now + 2` 皆即時對齊）；若喚醒後系統禁止非手勢恢復音訊，主動進入待續播模式（按鈕顯示琥珀色 `▶ 續播`），使用者點擊螢幕任一處或按鈕即自動重建音訊並無縫繼續節拍，徹底根除鎖死不動問題。
+2. **離線動態 PCM WAV ＋ 原生 `<audio loop>` 媒體引擎（鎖屏續播）**：
+   * 捨棄易遭 iPadOS 鎖屏凍結的純 Web Audio 排程，改為於記憶體中即時合成至少 4 秒整數小節之 44.1kHz 16-bit 單聲道 PCM WAV（依目前 BPM、拍號、各拍點強弱／切分／休止、音符細分與切分律動合成，環形緩衝寫入確保循環接縫無爆音），轉為 `Blob URL` 交由原生 `<audio loop>` 系統媒體管線循環播放。
+   * 搭配 `navigator.audioSession.type = 'playback'` 與 `MediaSession API`（於 iPad 鎖定畫面與控制中心顯示目前 BPM／拍號並支援直接播放／暫停），實現**螢幕自動變暗鎖定後仍持續穩定發聲**，且喚醒後不再發生音訊引擎鎖死問題。
+3. **視覺拍點與小節對齊**：螢幕亮起時以 `audioEl.currentTime` 即時同步互動拍點閃爍與五度圈小節自動換調；調整 BPM／拍號／拍點時即時重建 WAV 並無縫切換（同時釋放舊 `Blob URL` 防止記憶體洩漏）；Multi Timer 完成提示音亦改為預先合成之獨立 WAV `<audio>` 播放。
 
 ## 9. 五度圈旋轉轉盤與自動換調循環
 
