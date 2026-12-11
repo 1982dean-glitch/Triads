@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="專為 iPad 打造的離線優先吉他三和弦指板視覺化練習工具（Guitar Triad Trainer）">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#080e1a">
   <meta name="color-scheme" content="dark">
 
   <!-- iPad / iOS 全螢幕獨立模式設定（使用 black 避免無瀏海 iPad 狀態列遮擋網頁頂部） -->
@@ -22,7 +22,7 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 頂部精簡工具欄 -->
+    <!-- 頂部導覽列（於「練習計時」與「設定 / 備份」分頁顯示；指板練習分頁自動隱藏以最大化舞台） -->
     <header class="app-header">
       <div class="brand">
         <img src="./icons/icon.svg" alt="" class="brand-icon" width="32" height="32">
@@ -43,7 +43,7 @@
             aria-selected="true"
           >
             <span class="tab-icon" aria-hidden="true">🎸</span>
-            <span class="tab-label">指板練習</span>
+            <span class="tab-label">返回指板練習</span>
           </button>
 
           <button
@@ -71,20 +71,6 @@
           </button>
         </nav>
 
-        <span class="header-divider" aria-hidden="true"></span>
-
-        <button
-          type="button"
-          id="btn-toggle-circle"
-          class="btn btn-header-toggle"
-          aria-pressed="false"
-          aria-controls="circle-panel"
-          title="開啟或關閉五度圈主音選擇圖示"
-        >
-          <span class="circle-icon" aria-hidden="true">◎</span>
-          <span class="btn-label-text">五度圈</span>
-        </button>
-
         <button
           type="button"
           id="network-status"
@@ -102,297 +88,165 @@
 
     <!-- 主要內容工作台 -->
     <main class="app-main">
-      <!-- 主分頁：指板練習 -->
+      <!-- 主分頁：指板練習（提案 B + C 融合雙態架構） -->
       <section id="view-fretboard" class="tab-view is-active" aria-labelledby="tab-btn-fretboard">
-        <!-- 緊湊左右雙區控制帶：左（方案 B 根音收合＋全部篩選常駐）｜右（方案 C 進階互動節拍器） -->
-        <section id="top-deck-hybrid" class="top-deck-hybrid" aria-label="和弦過濾與節拍器控制面板">
-          <!-- 左側：和弦與指板過濾（3 列全常駐） -->
-          <div class="deck-panel control-panel-left">
-            <!-- 第 1 列：方案 B 根音收合快選＋三和弦＋標示＋總格數 -->
-            <div class="deck-row deck-row-between">
-              <div class="root-picker-wrap">
+        <div id="bc-workspace" class="bc-workspace">
+          <!-- 左側直向常駐工作欄（源自提案 C；點擊右下角「收合側欄」隱藏） -->
+          <aside id="left-rail" class="left-rail" aria-label="快速練琴控制欄">
+            <div class="rail-sec">
+              <div class="rail-top">
+                <div class="rail-brand">
+                  <img src="./icons/icon.svg" alt="" width="20" height="20">
+                  <span>Triads</span>
+                </div>
                 <button
                   type="button"
-                  id="btn-root-prev"
-                  class="btn btn-mini-step"
-                  aria-label="主音降半音"
-                >◀</button>
-
-                <button
-                  type="button"
-                  id="btn-root-trigger"
-                  class="btn root-dropdown-btn"
-                  aria-haspopup="true"
-                  aria-expanded="false"
-                  aria-controls="root-popover"
+                  id="btn-rail-circle-pop"
+                  class="btn rail-mini-link"
+                  title="開啟五度圈與自動換調設定"
                 >
-                  <span id="root-trigger-label">根音 C</span>
-                  <span aria-hidden="true">▾</span>
+                  ◎ 自動換調
                 </button>
-
                 <button
                   type="button"
-                  id="btn-root-next"
-                  class="btn btn-mini-step"
-                  aria-label="主音升半音"
-                >▶</button>
-
-                <!-- 彈出式 12 半音快選面板（點選後自動收合） -->
-                <div id="root-popover" class="root-popover" role="dialog" aria-label="選擇主音（12 半音）" hidden>
-                  <div class="root-popover-header">
-                    <span>快速選擇主音（12 半音）</span>
-                    <button type="button" id="btn-root-popover-close" class="btn btn-popover-close" aria-label="關閉主音選單">✕</button>
-                  </div>
-                  <div id="root-selector" class="root-popover-grid" role="radiogroup" aria-label="12 個半音根音"></div>
-                </div>
-              </div>
-
-              <div id="triad-type-selector" class="chip-group type-group-compact" role="radiogroup" aria-label="三和弦類型">
-                <button type="button" class="chip-btn type-btn" data-type="major" role="radio" aria-checked="false">
-                  <span class="type-en">Maj</span><span class="type-zh">大三</span>
-                </button>
-                <button type="button" class="chip-btn type-btn" data-type="minor" role="radio" aria-checked="false">
-                  <span class="type-en">Min</span><span class="type-zh">小三</span>
-                </button>
-                <button type="button" class="chip-btn type-btn" data-type="diminished" role="radio" aria-checked="false">
-                  <span class="type-en">Dim</span><span class="type-zh">減三</span>
-                </button>
-                <button type="button" class="chip-btn type-btn" data-type="augmented" role="radio" aria-checked="false">
-                  <span class="type-en">Aug</span><span class="type-zh">增三</span>
+                  id="rail-network-status"
+                  class="btn status-dot-mini status-online"
+                  title="已連線（點擊查看同步狀態）"
+                  aria-label="連線狀態"
+                >
+                  <span class="status-dot" aria-hidden="true"></span>
                 </button>
               </div>
 
-              <div class="deck-row deck-row-tight">
-                <div class="chip-group" role="radiogroup" aria-label="音點標示">
-                  <button type="button" class="chip-btn seg-btn" data-display="note" role="radio" aria-checked="false">音名</button>
-                  <button type="button" class="chip-btn seg-btn" data-display="degree" role="radio" aria-checked="false">級數</button>
-                </div>
-                <div class="chip-group" role="radiogroup" aria-label="指板總格數">
-                  <button type="button" class="chip-btn seg-btn" data-frets="15" role="radio" aria-checked="false">15格</button>
-                  <button type="button" class="chip-btn seg-btn" data-frets="22" role="radio" aria-checked="false">22格</button>
-                </div>
+              <!-- 常駐五度圈方向盤（手指拖曳轉動換調，主音永遠置頂 12 點鐘） -->
+              <div id="rail-cof-slot" class="rail-cof-slot" aria-label="五度圈方向盤"></div>
+
+              <!-- 三和弦類型快選 4 鍵 -->
+              <div class="rail-type-grid" role="radiogroup" aria-label="三和弦類型">
+                <button type="button" class="chip-btn type-btn rail-type-btn" data-type="major" role="radio" aria-checked="false">Maj</button>
+                <button type="button" class="chip-btn type-btn rail-type-btn" data-type="minor" role="radio" aria-checked="false">Min</button>
+                <button type="button" class="chip-btn type-btn rail-type-btn" data-type="diminished" role="radio" aria-checked="false">Dim</button>
+                <button type="button" class="chip-btn type-btn rail-type-btn" data-type="augmented" role="radio" aria-checked="false">Aug</button>
               </div>
             </div>
 
-            <!-- 第 2 列：弦組過濾＋三和弦轉位篩選 -->
-            <div class="deck-row deck-row-between">
-              <div class="deck-row">
-                <span class="mini-label" id="stringset-label">弦組</span>
-                <div class="chip-group" role="radiogroup" aria-labelledby="stringset-label">
-                  <button type="button" class="chip-btn seg-btn" data-stringset="all" role="radio" aria-checked="false">全部弦</button>
-                  <button type="button" class="chip-btn seg-btn" data-stringset="1-2-3" role="radio" aria-checked="false">1-2-3</button>
-                  <button type="button" class="chip-btn seg-btn" data-stringset="2-3-4" role="radio" aria-checked="false">2-3-4</button>
-                  <button type="button" class="chip-btn seg-btn" data-stringset="3-4-5" role="radio" aria-checked="false">3-4-5</button>
-                  <button type="button" class="chip-btn seg-btn" data-stringset="4-5-6" role="radio" aria-checked="false">4-5-6</button>
-                </div>
-              </div>
-
-              <div class="deck-row">
-                <span class="mini-label" id="inversion-label">轉位</span>
-                <div class="chip-group" role="radiogroup" aria-labelledby="inversion-label">
-                  <button type="button" class="chip-btn seg-btn" data-inversion="all" role="radio" aria-checked="false">全部</button>
-                  <button type="button" class="chip-btn seg-btn" data-inversion="root" role="radio" aria-checked="false">原位 (R)</button>
-                  <button type="button" class="chip-btn seg-btn" data-inversion="first" role="radio" aria-checked="false">一轉 (1st)</button>
-                  <button type="button" class="chip-btn seg-btn" data-inversion="second" role="radio" aria-checked="false">二轉 (2nd)</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 第 3 列：把位快捷範圍＋起訖格微調 -->
-            <div class="deck-row deck-row-between">
-              <div class="deck-row">
-                <span class="mini-label" id="fretrange-label">把位</span>
-                <div class="chip-group" role="group" aria-labelledby="fretrange-label">
-                  <button type="button" id="btn-preset-full" class="chip-btn seg-btn" data-range-preset="full">0-15 全</button>
-                  <button type="button" class="chip-btn seg-btn" data-range-preset="0-4">0-4 格</button>
-                  <button type="button" class="chip-btn seg-btn" data-range-preset="5-9">5-9 格</button>
-                  <button type="button" class="chip-btn seg-btn" data-range-preset="9-13">9-13 格</button>
-                </div>
-              </div>
-
-              <div class="range-nudge-compact" aria-label="起訖格微調">
-                <button type="button" id="btn-min-dec" class="btn btn-nudge-sm" aria-label="起始格減 1">−</button>
-                <span id="label-min-fret" class="nudge-val-sm" title="起始格">0</span>
-                <button type="button" id="btn-min-inc" class="btn btn-nudge-sm" aria-label="起始格加 1">+</button>
-                <span class="nudge-sep" aria-hidden="true">–</span>
-                <button type="button" id="btn-max-dec" class="btn btn-nudge-sm" aria-label="結束格減 1">−</button>
-                <span id="label-max-fret" class="nudge-val-sm" title="結束格">15</span>
-                <button type="button" id="btn-max-inc" class="btn btn-nudge-sm" aria-label="結束格加 1">+</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 右側：方案 C 進階互動切分節拍器（清爽模式下自動無縫移駐並精簡為 2 列） -->
-          <div id="metronome-panel" class="deck-panel deck-panel-metronome" aria-label="進階互動節拍器">
-            <!-- 第 1 列：播放＋BPM 快調＋TAP 測速＋拍號（清爽模式下拍號隱藏、音符細分移駐至此） -->
-            <div id="metro-row-1" class="deck-row deck-row-between">
+            <!-- 左側極簡節拍器模組 -->
+            <div class="rail-metro-card" aria-label="節拍器快速控制">
               <button
                 type="button"
-                id="btn-metro-play"
-                class="btn metro-play-btn"
+                id="btn-rail-metro-play"
+                class="btn rail-metro-play-btn"
                 aria-pressed="false"
                 title="開始／停止節拍器（空白鍵 Space）"
               >
-                <span id="metro-play-icon" aria-hidden="true">▶</span>
-                <span id="metro-play-text">開始</span>
+                <span id="rail-metro-play-icon" aria-hidden="true">▶</span>
+                <span id="rail-metro-play-text">開始節拍</span>
               </button>
 
-              <div class="metro-bpm-box" aria-label="BPM 速度調整">
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="-5" aria-label="BPM 減 5">−5</button>
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="-1" aria-label="BPM 減 1" title="BPM 減 1（方向鍵 ↓）">−1</button>
-                <div class="metro-bpm-val" title="目前速度（BPM）">
-                  <span id="metro-bpm-value">100</span>
-                  <span class="metro-bpm-unit">BPM</span>
+              <div class="rail-bpm-row">
+                <button type="button" class="btn rail-bpm-step metro-bpm-step" data-bpm-delta="-1" aria-label="BPM 減 1" title="BPM 減 1（方向鍵 ↓）">−</button>
+                <div class="rail-bpm-display">
+                  <span id="rail-bpm-value" class="rail-bpm-num">100</span>
+                  <span id="rail-bpm-sub" class="rail-bpm-sub">BPM · 直拍</span>
                 </div>
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="1" aria-label="BPM 加 1" title="BPM 加 1（方向鍵 ↑）">+1</button>
-                <button type="button" class="btn metro-bpm-step" data-bpm-delta="5" aria-label="BPM 加 5">+5</button>
+                <button type="button" class="btn rail-bpm-step metro-bpm-step" data-bpm-delta="1" aria-label="BPM 加 1" title="BPM 加 1（方向鍵 ↑）">+</button>
               </div>
 
-              <button type="button" id="btn-metro-tap" class="btn metro-tap-btn" title="連續點擊自動測速">TAP</button>
+              <div id="rail-metro-dots" class="rail-metro-dots" aria-hidden="true"></div>
 
-              <div id="metro-sig-group" class="chip-group" role="radiogroup" aria-label="拍號選擇">
-                <button type="button" class="chip-btn metro-sig-btn" data-timesig="2/4" role="radio" aria-checked="false">2/4</button>
-                <button type="button" class="chip-btn metro-sig-btn" data-timesig="3/4" role="radio" aria-checked="false">3/4</button>
-                <button type="button" class="chip-btn metro-sig-btn" data-timesig="4/4" role="radio" aria-checked="false">4/4</button>
-                <button type="button" class="chip-btn metro-sig-btn" data-timesig="6/8" role="radio" aria-checked="false">6/8</button>
-              </div>
+              <button type="button" id="btn-rail-metro-more" class="btn rail-metro-more-btn">
+                ⚙ 拍點 / 細分 / 切分
+              </button>
             </div>
 
-            <!-- 第 2 列：互動拍點墊（逐拍點擊切換：強拍 / 正拍 / 切分 / 休止） -->
-            <div class="deck-row">
-              <span class="mini-label">拍點</span>
-              <div id="metro-beat-pads" class="sync-pads" role="group" aria-label="互動拍點重音與切分設定"></div>
-            </div>
-
-            <!-- 第 3 列：音符細分＋切分律動預設（清爽模式下整列隱藏，音符細分自動移至第 1 列右上角） -->
-            <div id="metro-row-3" class="deck-row deck-row-between">
-              <div id="metro-subdiv-wrap" class="deck-row">
-                <span class="mini-label" id="metro-subdiv-label">音符</span>
-                <div id="metro-subdiv-group" class="chip-group" role="radiogroup" aria-labelledby="metro-subdiv-label">
-                  <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="quarter" role="radio" aria-checked="false" title="四分音符">♩</button>
-                  <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="eighth" role="radio" aria-checked="false" title="八分音符">♪</button>
-                  <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="triplet" role="radio" aria-checked="false" title="三連音">³</button>
-                  <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="sixteenth" role="radio" aria-checked="false" title="十六分音符">♬</button>
-                </div>
-              </div>
-
-              <div class="deck-row">
-                <span class="mini-label" id="metro-sync-label">切分</span>
-                <div class="chip-group" role="radiogroup" aria-labelledby="metro-sync-label">
-                  <button type="button" class="chip-btn metro-sync-btn" data-sync="straight" role="radio" aria-checked="false">直拍</button>
-                  <button type="button" class="chip-btn metro-sync-btn" data-sync="offbeat" role="radio" aria-checked="false">反拍</button>
-                  <button type="button" class="chip-btn metro-sync-btn" data-sync="dotted" role="radio" aria-checked="false">附點</button>
-                  <button type="button" class="chip-btn metro-sync-btn" data-sync="swing" role="radio" aria-checked="false">Swing</button>
-                  <button type="button" class="chip-btn metro-sync-btn" data-sync="shuffle" role="radio" aria-checked="false" title="藍調 Shuffle 三連音強切分律動">Shuffle</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 中央工作區：可選左側五度圈 + 右側 6 弦吉他指板 -->
-        <div id="practice-layout" class="practice-layout">
-          <!-- 五度圈互動選擇面板 -->
-          <aside id="circle-panel" class="circle-card" aria-label="五度圈主音選擇器" hidden>
-            <div class="circle-card-header">
-              <div>
-                <h2 class="circle-card-title">五度圈方向盤</h2>
-                <span class="circle-card-sub">拖曳轉動 · 主音固定 12 點鐘</span>
-              </div>
+            <!-- 左下 2×2 聚合快捷鍵 -->
+            <div class="rail-tool-grid" aria-label="進階功能聚合入口">
+              <button type="button" id="btn-rail-filter" class="btn rail-tool-btn">
+                <span aria-hidden="true">🎛</span>
+                <span id="rail-filter-label">篩選</span>
+              </button>
               <button
                 type="button"
-                id="btn-close-circle"
-                class="btn btn-icon-only"
-                aria-label="關閉五度圈"
+                id="btn-toggle-voicing-drawer"
+                class="btn rail-tool-btn"
+                aria-expanded="false"
+                aria-controls="close-voicing-bar"
               >
-                ✕
+                <span aria-hidden="true">⇅</span>
+                <span id="voicing-drawer-btn-text">行進</span>
               </button>
-            </div>
-
-            <div id="circle-stage" class="circle-stage"></div>
-
-            <div class="circle-quick-nav">
-              <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step" title="四度進行（方向鍵 ←）">
-                ↺ 四度進行 (-5)
-              </button>
-              <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step" title="五度進行（方向鍵 →）">
-                ↻ 五度進行 (+5)
-              </button>
-            </div>
-
-            <!-- 五度圈自動換調設定（設定循環次數後自動進行四度或五度換調） -->
-            <div class="circle-auto-box" aria-label="五度圈自動換調設定">
-              <div class="circle-auto-row">
-                <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="自動換調方向">
-                  <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fourth" role="radio" aria-checked="true">↺ 四度</button>
-                  <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fifth" role="radio" aria-checked="false">↻ 五度</button>
-                </div>
-                <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="循環計算方式">
-                  <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="bars" role="radio" aria-checked="true">小節</button>
-                  <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="voicing" role="radio" aria-checked="false">行進</button>
-                </div>
-              </div>
-
-              <div class="circle-auto-row circle-auto-count-row">
-                <span class="circle-auto-label">每</span>
-                <div class="circle-count-stepper" aria-label="循環次數微調">
-                  <button type="button" id="btn-circle-cycles-dec" class="btn btn-nudge btn-circle-nudge" aria-label="減少循環次數">−</button>
-                  <span id="circle-cycles-value" class="circle-cycles-value">4</span>
-                  <button type="button" id="btn-circle-cycles-inc" class="btn btn-nudge btn-circle-nudge" aria-label="增加循環次數">+</button>
-                </div>
-                <span id="circle-auto-unit" class="circle-auto-label">小節換調</span>
-                <span id="circle-auto-next-pill" class="circle-next-pill">下調 F</span>
-              </div>
-
               <button
                 type="button"
-                id="btn-circle-auto-toggle"
-                class="btn btn-secondary btn-circle-auto-toggle"
-                aria-pressed="false"
+                id="btn-toggle-timer-drawer"
+                class="btn rail-tool-btn"
+                aria-expanded="false"
+                aria-controls="timer-bottom-drawer"
               >
-                ▶ 啟動自動換調
+                <span aria-hidden="true">⏱</span>
+                <span id="timer-drawer-btn-text">計時</span>
+              </button>
+              <button type="button" id="btn-rail-settings" class="btn rail-tool-btn">
+                <span aria-hidden="true">⚙</span>
+                <span>設定</span>
               </button>
             </div>
           </aside>
 
-          <!-- 6 弦吉他指板視覺卡片 -->
-          <section class="fretboard-card" aria-label="6 弦吉他指板視覺化">
-            <div class="chord-summary-bar">
-              <div class="chord-summary-top">
-                <div class="chord-meta-left">
-                  <div class="chord-identity">
-                    <h2 id="chord-title" class="chord-title">C Major</h2>
-                    <div class="chord-sub-row">
-                      <span id="chord-type-zh" class="chord-type-zh-pill" hidden>大三和弦</span>
-                      <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
-                    </div>
-                  </div>
-
-                  <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
-                  <div id="focus-inspector-slot" class="focus-inspector-slot"></div>
+          <!-- 右側無框純淨舞台（收合側欄時自動滿寬呈現提案 B 數位譜架模式） -->
+          <section id="stage-main" class="stage-main" aria-label="6 弦吉他指板視覺化">
+            <!-- 頂部極簡狀態列 -->
+            <div class="stage-head">
+              <div class="stage-head-left">
+                <div class="chord-identity">
+                  <h2 id="chord-title" class="chord-title">C Major</h2>
+                  <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
                 </div>
-
-                <!-- 清爽模式中欄：單環主音五度圈（僅 12 主音，無內圈小三度） -->
-                <div id="focus-cof-slot" class="focus-cof-slot" aria-label="快速五度圈主音選擇"></div>
-
-                <!-- 清爽模式右欄：無縫承接進階互動節拍器面板 -->
-                <div id="focus-metro-slot" class="focus-metro-slot"></div>
+                <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
               </div>
 
-              <!-- 放大和弦組成音橫幅（點擊「放大組成音」切換顯示於指板正上方） -->
+              <!-- 收合側欄專屬：右上角大型視覺節拍燈列（左側精簡文字＋右側寬大發光拍點燈格） -->
+              <div id="hud-metro-wrap" class="hud-metro-wrap" aria-label="大型視覺節拍燈">
+                <div id="hud-metro-bar" class="hud-metro-bar">
+                  <button
+                    type="button"
+                    id="btn-hud-metro-play"
+                    class="btn hud-metro-meta-btn"
+                    aria-pressed="false"
+                    title="開始／停止節拍器（空白鍵 Space）"
+                  >
+                    <span id="hud-metro-bpm" class="hud-metro-bpm">▶ 100 BPM</span>
+                    <span id="hud-metro-sub" class="hud-metro-sub">4/4 · 直拍</span>
+                  </button>
+                  <div id="hud-beat-pads" class="hud-beat-pads" role="group" aria-label="大型互動節拍燈格"></div>
+                </div>
+                <button
+                  type="button"
+                  id="hud-network-status"
+                  class="btn status-dot-mini status-online"
+                  title="已連線（點擊查看同步狀態）"
+                  aria-label="連線狀態"
+                >
+                  <span class="status-dot" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 中央黃金視覺區：特大組成音＋居中 6 弦指板 -->
+            <div class="stage-center">
+              <!-- 放大和弦組成音橫幅（超大字母＋上標升降記號＋英文音程） -->
               <div
                 id="chord-tones-hero"
                 class="tones-hero-banner"
                 aria-label="放大和弦組成音"
                 hidden
               ></div>
+
+              <div id="fretboard-scroll" class="fretboard-scroll">
+                <div id="fretboard-stage" class="fretboard-stage"></div>
+              </div>
             </div>
 
-            <div id="fretboard-scroll" class="fretboard-scroll">
-              <div id="fretboard-stage" class="fretboard-stage"></div>
-            </div>
-
-            <!-- Close Voicings Up & Down 行進控制列（點擊左下角「行進控制」按鈕展開） -->
+            <!-- 底部可展開抽屜：Close Voicings 行進控制列 -->
             <div id="close-voicing-bar" class="control-row control-row-voicing" hidden>
               <div class="tool-group">
                 <span class="control-label" id="direction-label">行進</span>
@@ -423,10 +277,10 @@
               </div>
             </div>
 
-            <!-- 提案 3：Multi Timer 底部單鍵收納橫向快速列（一般模式與清爽放大模式皆可展開） -->
+            <!-- 底部可展開抽屜：Multi Timer 多組計時快速展開列 -->
             <div id="timer-bottom-drawer" class="timer-bottom-drawer" hidden>
               <div id="timer-bottom-list" class="timer-bottom-list" aria-live="polite"></div>
-              <div class="bottom-mt-side-actions">
+              <div class="timer-bottom-side">
                 <button type="button" id="btn-timer-seq-drawer" class="btn btn-primary btn-drawer-side" aria-pressed="false">
                   ▶ 連播
                 </button>
@@ -436,44 +290,51 @@
               </div>
             </div>
 
-            <div class="fretboard-footer fretboard-footer-bar">
-              <div class="footer-left-group">
-                <button
-                  type="button"
-                  id="btn-toggle-voicing-drawer"
-                  class="btn btn-voicing-drawer"
-                  aria-expanded="false"
-                  aria-controls="close-voicing-bar"
-                >
-                  <span aria-hidden="true">⇅</span>
-                  <span id="voicing-drawer-btn-text">行進控制</span>
-                  <span id="voicing-drawer-chevron" aria-hidden="true">▾</span>
-                </button>
+            <!-- 底部操作列：展開態顯示狀態膠囊｜收合態顯示底部懸浮聚合 Dock｜右下角統一懸浮膠囊 -->
+            <footer class="stage-footer">
+              <div class="stage-footer-left">
+                <!-- 展開態：精簡狀態與音點檢視膠囊 -->
+                <div id="stage-inspector-wrap" class="stage-inspector-wrap">
+                  <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
+                  <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動至第 22 格 →</span>
+                </div>
 
-                <button
-                  type="button"
-                  id="btn-toggle-timer-drawer"
-                  class="btn btn-timer-drawer"
-                  aria-expanded="false"
-                  aria-controls="timer-bottom-drawer"
-                >
-                  <span aria-hidden="true">⏱</span>
-                  <span id="timer-drawer-btn-text">多組計時</span>
-                  <span id="timer-drawer-chevron" aria-hidden="true">▾</span>
-                </button>
-
-                <span id="fretboard-mode-hint" class="tuning-hint">由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦</span>
+                <!-- 收合態：提案 B 底部懸浮聚合 Dock -->
+                <nav id="bottom-dock" class="floating-dock bottom-dock" aria-label="底部聚合快速工具列">
+                  <button type="button" id="btn-dock-chord" class="btn dock-btn dock-btn-primary">
+                    <span aria-hidden="true">🎸</span>
+                    <span id="dock-chord-label">C Major</span>
+                    <span aria-hidden="true">▴</span>
+                  </button>
+                  <button type="button" id="btn-dock-filter" class="btn dock-btn">
+                    <span aria-hidden="true">🎛</span>
+                    <span>篩選 ▴</span>
+                  </button>
+                  <button type="button" id="btn-dock-metro" class="btn dock-btn dock-btn-metro">
+                    <span aria-hidden="true">▶</span>
+                    <span>節拍器 ▴</span>
+                  </button>
+                  <span class="dock-sep" aria-hidden="true"></span>
+                  <button type="button" id="btn-dock-voicing" class="btn dock-btn">
+                    <span aria-hidden="true">⇅</span>
+                    <span id="dock-voicing-label">行進</span>
+                  </button>
+                  <button type="button" id="btn-dock-timer" class="btn dock-btn">
+                    <span aria-hidden="true">⏱</span>
+                    <span id="dock-timer-label">計時</span>
+                  </button>
+                  <button type="button" id="btn-dock-settings" class="btn dock-btn dock-btn-icon" aria-label="設定與備份" title="設定 / 備份">
+                    ⚙
+                  </button>
+                </nav>
               </div>
 
-              <div class="footer-right-group">
-                <span id="footer-inspector-slot" class="footer-inspector-slot">
-                  <span id="note-inspector" class="note-inspector-inline" aria-live="polite">點擊指板音點查看弦格資訊</span>
-                </span>
-                <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
+              <!-- 右下角統一懸浮膠囊（展開／收合兩態原地切換） -->
+              <div class="floating-dock stage-footer-right">
                 <button
                   type="button"
                   id="btn-large-tones"
-                  class="btn btn-large-tones-toggle"
+                  class="btn dock-btn btn-large-tones-toggle"
                   aria-pressed="false"
                   title="切換於指板上方放大顯示和弦組成音"
                 >
@@ -482,30 +343,21 @@
                 </button>
                 <button
                   type="button"
-                  id="btn-focus-mode"
-                  class="btn btn-focus-toggle"
+                  id="btn-toggle-rail"
+                  class="btn dock-btn btn-rail-toggle"
                   aria-pressed="false"
-                  title="切換指板清爽最大化畫面（Esc 可還原）"
+                  title="收合或展開左側工作欄（Esc 可還原）"
                 >
-                  <span aria-hidden="true">⛶</span>
-                  <span id="btn-focus-mode-text">清爽放大</span>
-                </button>
-                <button
-                  type="button"
-                  id="btn-focus-restore"
-                  class="btn btn-focus-restore"
-                  title="還原完整控制介面（Esc）"
-                >
-                  <span aria-hidden="true">⤡</span>
-                  <span>還原完整介面</span>
+                  <span id="btn-toggle-rail-icon" aria-hidden="true">◀</span>
+                  <span id="btn-toggle-rail-text">收合側欄</span>
                 </button>
               </div>
-            </div>
+            </footer>
           </section>
         </div>
       </section>
 
-      <!-- 提案 1：專屬課表管理分頁（Multi Timer） -->
+      <!-- 專屬課表管理分頁（Multi Timer） -->
       <section id="view-timers" class="tab-view" aria-labelledby="tab-btn-timers" hidden>
         <div class="timer-page-shell">
           <div class="timer-page-toolbar">
@@ -530,7 +382,7 @@
         </div>
       </section>
 
-      <!-- 預留擴充分頁：設定與備份 -->
+      <!-- 設定與備份分頁 -->
       <section id="view-settings" class="tab-view" aria-labelledby="tab-btn-settings" hidden>
         <div class="settings-grid">
           <article class="card">
@@ -689,28 +541,245 @@
 
           <article class="card">
             <div class="card-header">
-              <h2>Offline-First 架構狀態</h2>
-              <span class="badge badge-info">雙層防遺失已啟用</span>
+              <h2>快捷鍵與離線架構</h2>
+              <span class="badge badge-info">已啟用</span>
             </div>
 
             <div class="arch-slots arch-slots-compact">
               <div class="arch-slot">
-                <h3>1. 本機永久儲存保護</h3>
-                <p>啟動時自動呼叫 <code>navigator.storage.persist()</code>，搭配主畫面獨立 PWA 豁免 iPadOS 7 天清除規則。</p>
+                <h3>1. 鍵盤與藍牙踏板快捷鍵</h3>
+                <p><code>Space</code> 開始／停止節拍器；<code>←</code> 四度進行、<code>→</code> 五度進行；<code>↑</code> / <code>↓</code> BPM ±1。</p>
               </div>
               <div class="arch-slot">
                 <h3>2. CloudSyncAdapter（GitHub Secret Gist）</h3>
-                <p>已實作 <code>pushToCloud()</code>、<code>pullFromCloud()</code> 與 <code>updatedAt</code> 雙向比對，離線自動排隊、恢復連線補同步。</p>
+                <p>已實作 <code>pushToCloud()</code>、<code>pullFromCloud()</code> 與 <code>updatedAt</code> 雙向比對，離線自動排隊補傳。</p>
               </div>
               <div class="arch-slot">
-                <h3>3. inputModule 擴充介面</h3>
-                <p>預留 <code>registerCustomInput()</code> 與 <code>AppState.extensions</code>，後續可無痛擴充發聲、音階與練習紀錄。</p>
+                <h3>3. 本機永久儲存保護</h3>
+                <p>自動呼叫 <code>navigator.storage.persist()</code>，搭配主畫面獨立 PWA 豁免 iPadOS 7 天清除規則。</p>
               </div>
             </div>
           </article>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- 統一聚合彈窗層（點擊外部遮罩或按 Esc 立即收合） -->
+  <div id="popover-overlay" class="popover-overlay" hidden>
+    <!-- 1. 和弦、五度圈方向盤與自動換調彈窗 -->
+    <div id="pop-chord" class="pop-sheet pop-sheet-chord" role="dialog" aria-modal="true" aria-label="和弦與五度圈方向盤" hidden>
+      <div class="pop-header">
+        <div>
+          <h2 class="pop-title">和弦與五度圈方向盤</h2>
+          <span class="pop-sub">拖曳轉動換調 · 或點擊下方 12 半音與自動換調</span>
+        </div>
+        <button type="button" class="btn btn-icon-only pop-close-btn" aria-label="關閉面板">✕</button>
+      </div>
+
+      <div class="pop-chord-grid">
+        <div class="pop-chord-left">
+          <div id="circle-stage" class="circle-stage" role="group" aria-label="互動式五度圈方向盤"></div>
+          <div class="circle-step-actions">
+            <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step" title="四度進行（方向鍵 ←）">
+              ↺ 四度進行 (-5)
+            </button>
+            <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step" title="五度進行（方向鍵 →）">
+              ↻ 五度進行 (+5)
+            </button>
+          </div>
+        </div>
+
+        <div class="pop-chord-right">
+          <div class="pop-block">
+            <span class="pop-block-label">快速選擇主音（12 半音）</span>
+            <div id="root-selector" class="root-popover-grid" role="radiogroup" aria-label="12 個半音根音"></div>
+          </div>
+
+          <div class="pop-block">
+            <span class="pop-block-label">三和弦類型</span>
+            <div class="chip-group pop-type-group" role="radiogroup" aria-label="三和弦類型">
+              <button type="button" class="chip-btn type-btn" data-type="major" role="radio" aria-checked="false">Maj 大三</button>
+              <button type="button" class="chip-btn type-btn" data-type="minor" role="radio" aria-checked="false">Min 小三</button>
+              <button type="button" class="chip-btn type-btn" data-type="diminished" role="radio" aria-checked="false">Dim 減三</button>
+              <button type="button" class="chip-btn type-btn" data-type="augmented" role="radio" aria-checked="false">Aug 增三</button>
+            </div>
+          </div>
+
+          <div class="circle-auto-box" aria-label="五度圈自動換調設定">
+            <div class="circle-auto-row">
+              <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="自動換調方向">
+                <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fourth" role="radio" aria-checked="true">↺ 四度</button>
+                <button type="button" class="seg-btn circle-dir-btn" data-circle-dir="fifth" role="radio" aria-checked="false">↻ 五度</button>
+              </div>
+              <div class="segmented-group circle-auto-seg" role="radiogroup" aria-label="循環計算方式">
+                <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="bars" role="radio" aria-checked="true">小節</button>
+                <button type="button" class="seg-btn circle-trigger-btn" data-circle-trigger="voicing" role="radio" aria-checked="false">行進</button>
+              </div>
+            </div>
+
+            <div class="circle-auto-row circle-auto-count-row">
+              <span class="circle-auto-label">每</span>
+              <div class="circle-count-stepper" aria-label="循環次數微調">
+                <button type="button" id="btn-circle-cycles-dec" class="btn btn-nudge btn-circle-nudge" aria-label="減少循環次數">−</button>
+                <span id="circle-cycles-value" class="circle-cycles-value">4</span>
+                <button type="button" id="btn-circle-cycles-inc" class="btn btn-nudge btn-circle-nudge" aria-label="增加循環次數">+</button>
+              </div>
+              <span id="circle-auto-unit" class="circle-auto-label">小節換調</span>
+              <span id="circle-auto-next-pill" class="circle-next-pill">下調 F</span>
+            </div>
+
+            <button
+              type="button"
+              id="btn-circle-auto-toggle"
+              class="btn btn-secondary btn-circle-auto-toggle"
+              aria-pressed="false"
+            >
+              ▶ 啟動自動換調
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. 指板篩選與顯示設定彈窗 -->
+    <div id="pop-filter" class="pop-sheet pop-sheet-filter" role="dialog" aria-modal="true" aria-label="指板篩選與顯示設定" hidden>
+      <div class="pop-header">
+        <div>
+          <h2 class="pop-title">指板篩選與顯示</h2>
+          <span class="pop-sub">弦組過濾、轉位篩選、把位框選與音點標示</span>
+        </div>
+        <button type="button" class="btn btn-icon-only pop-close-btn" aria-label="關閉面板">✕</button>
+      </div>
+
+      <div class="pop-filter-body">
+        <div class="pop-row">
+          <span class="pop-row-label" id="stringset-label">弦組</span>
+          <div class="chip-group pop-grow" role="radiogroup" aria-labelledby="stringset-label">
+            <button type="button" class="chip-btn seg-btn" data-stringset="all" role="radio" aria-checked="false">全部弦</button>
+            <button type="button" class="chip-btn seg-btn" data-stringset="1-2-3" role="radio" aria-checked="false">1-2-3</button>
+            <button type="button" class="chip-btn seg-btn" data-stringset="2-3-4" role="radio" aria-checked="false">2-3-4</button>
+            <button type="button" class="chip-btn seg-btn" data-stringset="3-4-5" role="radio" aria-checked="false">3-4-5</button>
+            <button type="button" class="chip-btn seg-btn" data-stringset="4-5-6" role="radio" aria-checked="false">4-5-6</button>
+          </div>
+        </div>
+
+        <div class="pop-row">
+          <span class="pop-row-label" id="inversion-label">轉位</span>
+          <div class="chip-group pop-grow" role="radiogroup" aria-labelledby="inversion-label">
+            <button type="button" class="chip-btn seg-btn" data-inversion="all" role="radio" aria-checked="false">全部</button>
+            <button type="button" class="chip-btn seg-btn" data-inversion="root" role="radio" aria-checked="false">原位 (R)</button>
+            <button type="button" class="chip-btn seg-btn" data-inversion="first" role="radio" aria-checked="false">一轉 (1st)</button>
+            <button type="button" class="chip-btn seg-btn" data-inversion="second" role="radio" aria-checked="false">二轉 (2nd)</button>
+          </div>
+        </div>
+
+        <div class="pop-row">
+          <span class="pop-row-label" id="fretrange-label">把位</span>
+          <div class="chip-group" role="group" aria-labelledby="fretrange-label">
+            <button type="button" id="btn-preset-full" class="chip-btn seg-btn" data-range-preset="full">0-15 全</button>
+            <button type="button" class="chip-btn seg-btn" data-range-preset="0-4">0-4 格</button>
+            <button type="button" class="chip-btn seg-btn" data-range-preset="5-9">5-9 格</button>
+            <button type="button" class="chip-btn seg-btn" data-range-preset="9-13">9-13 格</button>
+          </div>
+          <div class="range-nudge-compact" aria-label="起訖格微調">
+            <button type="button" id="btn-min-dec" class="btn btn-nudge-sm" aria-label="起始格減 1">−</button>
+            <span id="label-min-fret" class="nudge-val-sm" title="起始格">0</span>
+            <button type="button" id="btn-min-inc" class="btn btn-nudge-sm" aria-label="起始格加 1">+</button>
+            <span class="nudge-sep" aria-hidden="true">–</span>
+            <button type="button" id="btn-max-dec" class="btn btn-nudge-sm" aria-label="結束格減 1">−</button>
+            <span id="label-max-fret" class="nudge-val-sm" title="結束格">15</span>
+            <button type="button" id="btn-max-inc" class="btn btn-nudge-sm" aria-label="結束格加 1">+</button>
+          </div>
+        </div>
+
+        <div class="pop-row">
+          <span class="pop-row-label">顯示</span>
+          <div class="chip-group" role="radiogroup" aria-label="音點標示">
+            <button type="button" class="chip-btn seg-btn" data-display="note" role="radio" aria-checked="false">音名</button>
+            <button type="button" class="chip-btn seg-btn" data-display="degree" role="radio" aria-checked="false">級數</button>
+          </div>
+          <div class="chip-group" role="radiogroup" aria-label="指板總格數">
+            <button type="button" class="chip-btn seg-btn" data-frets="15" role="radio" aria-checked="false">15 格</button>
+            <button type="button" class="chip-btn seg-btn" data-frets="22" role="radio" aria-checked="false">22 格</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 進階互動節拍器彈窗 -->
+    <div id="pop-metro" class="pop-sheet pop-sheet-metro" role="dialog" aria-modal="true" aria-label="進階互動節拍器設定" hidden>
+      <div class="pop-header">
+        <div>
+          <h2 class="pop-title">進階互動節拍器</h2>
+          <span class="pop-sub">點擊拍點墊切換 強拍 / 正拍 / 切分 / 休止 · 支援空白鍵與方向鍵 ↑↓</span>
+        </div>
+        <button type="button" class="btn btn-icon-only pop-close-btn" aria-label="關閉面板">✕</button>
+      </div>
+
+      <div id="metronome-panel" class="deck-panel deck-panel-metronome pop-metro-inner" aria-label="進階互動節拍器">
+        <div id="metro-row-1" class="deck-row deck-row-between">
+          <button
+            type="button"
+            id="btn-metro-play"
+            class="btn metro-play-btn"
+            aria-pressed="false"
+            title="開始／停止節拍器（空白鍵 Space）"
+          >
+            <span id="metro-play-icon" aria-hidden="true">▶</span>
+            <span id="metro-play-text">開始</span>
+          </button>
+
+          <div class="metro-bpm-box" aria-label="BPM 速度調整">
+            <button type="button" class="btn metro-bpm-step" data-bpm-delta="-5" aria-label="BPM 減 5">−5</button>
+            <button type="button" class="btn metro-bpm-step" data-bpm-delta="-1" aria-label="BPM 減 1" title="BPM 減 1（方向鍵 ↓）">−1</button>
+            <div class="metro-bpm-val" title="目前速度（BPM）">
+              <span id="metro-bpm-value">100</span>
+              <span class="metro-bpm-unit">BPM</span>
+            </div>
+            <button type="button" class="btn metro-bpm-step" data-bpm-delta="1" aria-label="BPM 加 1" title="BPM 加 1（方向鍵 ↑）">+1</button>
+            <button type="button" class="btn metro-bpm-step" data-bpm-delta="5" aria-label="BPM 加 5">+5</button>
+          </div>
+
+          <button type="button" id="btn-metro-tap" class="btn metro-tap-btn" title="連續點擊自動測速">TAP</button>
+
+          <div id="metro-sig-group" class="chip-group" role="radiogroup" aria-label="拍號選擇">
+            <button type="button" class="chip-btn metro-sig-btn" data-timesig="2/4" role="radio" aria-checked="false">2/4</button>
+            <button type="button" class="chip-btn metro-sig-btn" data-timesig="3/4" role="radio" aria-checked="false">3/4</button>
+            <button type="button" class="chip-btn metro-sig-btn" data-timesig="4/4" role="radio" aria-checked="false">4/4</button>
+            <button type="button" class="chip-btn metro-sig-btn" data-timesig="6/8" role="radio" aria-checked="false">6/8</button>
+          </div>
+        </div>
+
+        <div class="deck-row">
+          <span class="mini-label">拍點</span>
+          <div id="metro-beat-pads" class="sync-pads" role="group" aria-label="互動拍點重音與切分設定"></div>
+        </div>
+
+        <div id="metro-row-3" class="deck-row deck-row-between">
+          <div id="metro-subdiv-wrap" class="deck-row">
+            <span class="mini-label" id="metro-subdiv-label">音符</span>
+            <div id="metro-subdiv-group" class="chip-group" role="radiogroup" aria-labelledby="metro-subdiv-label">
+              <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="quarter" role="radio" aria-checked="false" title="四分音符">♩</button>
+              <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="eighth" role="radio" aria-checked="false" title="八分音符">♪</button>
+              <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="triplet" role="radio" aria-checked="false" title="三連音">³</button>
+              <button type="button" class="chip-btn metro-subdiv-btn" data-subdiv="sixteenth" role="radio" aria-checked="false" title="十六分音符">♬</button>
+            </div>
+          </div>
+
+          <div class="deck-row">
+            <span class="mini-label" id="metro-sync-label">切分</span>
+            <div class="chip-group" role="radiogroup" aria-labelledby="metro-sync-label">
+              <button type="button" class="chip-btn metro-sync-btn" data-sync="straight" role="radio" aria-checked="false">直拍</button>
+              <button type="button" class="chip-btn metro-sync-btn" data-sync="offbeat" role="radio" aria-checked="false">反拍</button>
+              <button type="button" class="chip-btn metro-sync-btn" data-sync="dotted" role="radio" aria-checked="false">附點</button>
+              <button type="button" class="chip-btn metro-sync-btn" data-sync="swing" role="radio" aria-checked="false">Swing</button>
+              <button type="button" class="chip-btn metro-sync-btn" data-sync="shuffle" role="radio" aria-checked="false" title="藍調 Shuffle 三連音強切分律動">Shuffle</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 新增／編輯計時器彈窗 -->

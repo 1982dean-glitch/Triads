@@ -612,7 +612,7 @@
         accidentalPref: 'auto', // 'auto' | 'sharp' | 'flat'
         showCircleOfFifths: false,
         focusMode: false,
-        largeChordTones: false
+        largeChordTones: true
       },
       fretboard: {
         maxFrets: 15 // 總格數：15 | 22
@@ -764,7 +764,10 @@
           : 'auto',
         showCircleOfFifths: Boolean(raw.display?.showCircleOfFifths),
         focusMode: Boolean(raw.display?.focusMode),
-        largeChordTones: Boolean(raw.display?.largeChordTones)
+        largeChordTones:
+          typeof raw.display?.largeChordTones === 'boolean'
+            ? raw.display.largeChordTones
+            : base.display.largeChordTones
       },
       fretboard: {
         maxFrets: totalFrets
@@ -3790,13 +3793,13 @@
    * ========================================================================== */
   const elNetworkStatus = document.getElementById('network-status');
   const elNetworkStatusText = document.getElementById('network-status-text');
-  const elBtnToggleCircle = document.getElementById('btn-toggle-circle');
-  const elBtnCloseCircle = document.getElementById('btn-close-circle');
+  const elRailNetworkStatus = document.getElementById('rail-network-status');
+  const elHudNetworkStatus = document.getElementById('hud-network-status');
   const elBtnCircleCcw = document.getElementById('btn-circle-ccw');
   const elBtnCircleCw = document.getElementById('btn-circle-cw');
-  const elPracticeLayout = document.getElementById('practice-layout');
-  const elCirclePanel = document.getElementById('circle-panel');
   const elCircleStage = document.getElementById('circle-stage');
+  const elRailCofSlot = document.getElementById('rail-cof-slot');
+  const elBtnRailCirclePop = document.getElementById('btn-rail-circle-pop');
   const circleDirButtons = Array.from(document.querySelectorAll('.circle-dir-btn'));
   const circleTriggerButtons = Array.from(document.querySelectorAll('.circle-trigger-btn'));
   const elBtnCircleCyclesDec = document.getElementById('btn-circle-cycles-dec');
@@ -3807,30 +3810,52 @@
   const elBtnCircleAutoToggle = document.getElementById('btn-circle-auto-toggle');
 
   const elRootSelector = document.getElementById('root-selector');
-  const elBtnRootPrev = document.getElementById('btn-root-prev');
-  const elBtnRootNext = document.getElementById('btn-root-next');
-  const elBtnRootTrigger = document.getElementById('btn-root-trigger');
-  const elRootTriggerLabel = document.getElementById('root-trigger-label');
-  const elRootPopover = document.getElementById('root-popover');
-  const elBtnRootPopoverClose = document.getElementById('btn-root-popover-close');
 
-  // 進階節拍器與清爽模式三欄插槽 DOM 參照
-  const elTopDeckHybrid = document.getElementById('top-deck-hybrid');
-  const elMetronomePanel = document.getElementById('metronome-panel');
-  const elMetroRow1 = document.getElementById('metro-row-1');
-  const elMetroSubdivWrap = document.getElementById('metro-subdiv-wrap');
-  const elMetroSubdivGroup = document.getElementById('metro-subdiv-group');
-  const elFocusMetroSlot = document.getElementById('focus-metro-slot');
-  const elFocusCofSlot = document.getElementById('focus-cof-slot');
-  const elFocusInspectorSlot = document.getElementById('focus-inspector-slot');
-  const elFooterInspectorSlot = document.getElementById('footer-inspector-slot');
+  // 左側直向工作欄、收合態大型節拍燈與底部懸浮 Dock DOM 參照
+  const elBtnRailMetroPlay = document.getElementById('btn-rail-metro-play');
+  const elRailMetroPlayIcon = document.getElementById('rail-metro-play-icon');
+  const elRailMetroPlayText = document.getElementById('rail-metro-play-text');
+  const elRailBpmValue = document.getElementById('rail-bpm-value');
+  const elRailBpmSub = document.getElementById('rail-bpm-sub');
+  const elRailMetroDots = document.getElementById('rail-metro-dots');
+  const elBtnRailMetroMore = document.getElementById('btn-rail-metro-more');
+  const elBtnRailFilter = document.getElementById('btn-rail-filter');
+  const elRailFilterLabel = document.getElementById('rail-filter-label');
+  const elBtnRailSettings = document.getElementById('btn-rail-settings');
+
+  const elBtnHudMetroPlay = document.getElementById('btn-hud-metro-play');
+  const elHudMetroBpm = document.getElementById('hud-metro-bpm');
+  const elHudMetroSub = document.getElementById('hud-metro-sub');
+  const elHudBeatPads = document.getElementById('hud-beat-pads');
+
+  const elBtnDockChord = document.getElementById('btn-dock-chord');
+  const elDockChordLabel = document.getElementById('dock-chord-label');
+  const elBtnDockFilter = document.getElementById('btn-dock-filter');
+  const elBtnDockMetro = document.getElementById('btn-dock-metro');
+  const elBtnDockVoicing = document.getElementById('btn-dock-voicing');
+  const elDockVoicingLabel = document.getElementById('dock-voicing-label');
+  const elBtnDockTimer = document.getElementById('btn-dock-timer');
+  const elDockTimerLabel = document.getElementById('dock-timer-label');
+  const elBtnDockSettings = document.getElementById('btn-dock-settings');
+
+  const elBtnToggleRail = document.getElementById('btn-toggle-rail');
+  const elBtnToggleRailIcon = document.getElementById('btn-toggle-rail-icon');
+  const elBtnToggleRailText = document.getElementById('btn-toggle-rail-text');
+
+  // 統一聚合彈出視窗層
+  const elPopoverOverlay = document.getElementById('popover-overlay');
+  const elPopChord = document.getElementById('pop-chord');
+  const elPopFilter = document.getElementById('pop-filter');
+  const elPopMetro = document.getElementById('pop-metro');
+  const popCloseButtons = Array.from(document.querySelectorAll('.pop-close-btn'));
+
+  // 進階節拍器彈窗內部 DOM 參照
   const elBtnMetroPlay = document.getElementById('btn-metro-play');
   const elMetroPlayIcon = document.getElementById('metro-play-icon');
   const elMetroPlayText = document.getElementById('metro-play-text');
   const elMetroBpmValue = document.getElementById('metro-bpm-value');
   const elBtnMetroTap = document.getElementById('btn-metro-tap');
   const elMetroBeatPads = document.getElementById('metro-beat-pads');
-  const elBtnFocusRestore = document.getElementById('btn-focus-restore');
   const metroBpmButtons = Array.from(document.querySelectorAll('.metro-bpm-step'));
   const metroSigButtons = Array.from(document.querySelectorAll('.metro-sig-btn'));
   const metroSubdivButtons = Array.from(document.querySelectorAll('.metro-subdiv-btn'));
@@ -4021,6 +4046,30 @@
     }
   }
 
+  let activePopoverName = null;
+
+  function openPopover(name) {
+    if (!elPopoverOverlay) return;
+    const sheets = { chord: elPopChord, filter: elPopFilter, metro: elPopMetro };
+    if (!sheets[name]) return;
+    activePopoverName = name;
+    elPopoverOverlay.hidden = false;
+    Object.entries(sheets).forEach(([k, el]) => {
+      if (el) el.hidden = k !== name;
+    });
+    if (name === 'chord') {
+      refreshCircleTurntablesOnly(StateStore.getState());
+    }
+  }
+
+  function closePopover() {
+    activePopoverName = null;
+    if (elPopoverOverlay) elPopoverOverlay.hidden = true;
+    if (elPopChord) elPopChord.hidden = true;
+    if (elPopFilter) elPopFilter.hidden = true;
+    if (elPopMetro) elPopMetro.hidden = true;
+  }
+
   function refreshCircleTurntablesOnly(state) {
     const triad = MusicTheory.buildTriad(
       state.chord.rootPc,
@@ -4032,31 +4081,32 @@
       autoStatusText: getCircleCenterAutoStatus(state),
       onCenterClick: toggleCircleAutoCycle
     };
-    const isFocusActive =
-      Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
-    if (isFocusActive && elFocusCofSlot) {
+    const handleSelectRoot = (pc) => {
+      selectedCellKey = null;
+      resetCircleAutoProgress(MetronomeEngine.isPlaying());
+      inputModule.dispatchAction('SET_ROOT', pc);
+    };
+
+    if (elRailCofSlot && state.ui.activeTab === 'view-fretboard') {
       CircleOfFifthsRenderer.renderCompactMajorOnly(
-        elFocusCofSlot,
+        elRailCofSlot,
         triad,
-        (pc) => {
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          inputModule.dispatchAction('SET_ROOT', pc);
-        },
+        handleSelectRoot,
         cofOpts
       );
     }
-    if (state.display.showCircleOfFifths && elCircleStage) {
+    if (elCircleStage && activePopoverName === 'chord') {
       CircleOfFifthsRenderer.render(
         elCircleStage,
         triad,
-        (pc) => {
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          inputModule.dispatchAction('SET_ROOT', pc);
-        },
+        handleSelectRoot,
         cofOpts
       );
+    }
+    if (elBtnRailCirclePop) {
+      const autoOn = Boolean(state.circle.autoEnabled);
+      elBtnRailCirclePop.classList.toggle('is-running', autoOn);
+      elBtnRailCirclePop.textContent = autoOn ? '◎ 自動中' : '◎ 自動換調';
     }
     renderCircleAutoUi(state);
   }
@@ -4097,14 +4147,19 @@
     rest: '休止'
   };
 
-  function setRootPopoverOpen(open) {
-    if (!elRootPopover || !elBtnRootTrigger) return;
-    elRootPopover.hidden = !open;
-    elBtnRootTrigger.setAttribute('aria-expanded', String(open));
-  }
+  const SYNC_LABELS_SHORT = {
+    straight: '直拍',
+    offbeat: '反拍',
+    dotted: '附點',
+    swing: 'Swing',
+    shuffle: 'Shuffle'
+  };
 
   function updateMetronomePlayUi(playing) {
     const awaitingResume = !playing && MetronomeEngine.isAwaitingGestureResume();
+    const metro = StateStore.getState()?.metronome;
+    const bpmText = metro ? `${metro.bpm} BPM` : '100 BPM';
+
     if (elBtnMetroPlay) {
       elBtnMetroPlay.classList.toggle('is-playing', playing);
       elBtnMetroPlay.classList.toggle('is-awaiting-resume', awaitingResume);
@@ -4113,6 +4168,30 @@
     if (elMetroPlayIcon) elMetroPlayIcon.textContent = playing ? '⏹' : '▶';
     if (elMetroPlayText) {
       elMetroPlayText.textContent = playing ? '停止' : awaitingResume ? '續播' : '開始';
+    }
+
+    if (elBtnRailMetroPlay) {
+      elBtnRailMetroPlay.classList.toggle('is-playing', playing);
+      elBtnRailMetroPlay.classList.toggle('is-awaiting-resume', awaitingResume);
+      elBtnRailMetroPlay.setAttribute('aria-pressed', String(playing));
+    }
+    if (elRailMetroPlayIcon) elRailMetroPlayIcon.textContent = playing ? '⏹' : '▶';
+    if (elRailMetroPlayText) {
+      elRailMetroPlayText.textContent = playing ? '停止節拍' : awaitingResume ? '點擊續播' : '開始節拍';
+    }
+
+    if (elBtnHudMetroPlay) {
+      elBtnHudMetroPlay.classList.toggle('is-playing', playing);
+      elBtnHudMetroPlay.classList.toggle('is-awaiting-resume', awaitingResume);
+      elBtnHudMetroPlay.setAttribute('aria-pressed', String(playing));
+    }
+    if (elHudMetroBpm) {
+      elHudMetroBpm.textContent = `${playing ? '⏹' : '▶'} ${bpmText}`;
+    }
+
+    if (elBtnDockMetro) {
+      elBtnDockMetro.classList.toggle('is-playing', playing);
+      elBtnDockMetro.innerHTML = `<span aria-hidden="true">${playing ? '⏹' : '▶'}</span><span>節拍器 ▴</span>`;
     }
 
     if (!playing) {
@@ -4128,6 +4207,16 @@
     activeVisualBeat = beatIdx;
     if (elMetroBeatPads) {
       elMetroBeatPads.querySelectorAll('.sync-pad').forEach((pad, idx) => {
+        pad.classList.toggle('is-beat-now', idx === beatIdx);
+      });
+    }
+    if (elRailMetroDots) {
+      elRailMetroDots.querySelectorAll('.rail-mdot').forEach((dot, idx) => {
+        dot.classList.toggle('is-beat-now', idx === beatIdx);
+      });
+    }
+    if (elHudBeatPads) {
+      elHudBeatPads.querySelectorAll('.hud-beat-pad').forEach((pad, idx) => {
         pad.classList.toggle('is-beat-now', idx === beatIdx);
       });
     }
@@ -4155,8 +4244,11 @@
   }
 
   function renderMetronomeUi(metro) {
-    if (!elMetroBpmValue) return;
-    elMetroBpmValue.textContent = String(metro.bpm);
+    const syncName = SYNC_LABELS_SHORT[metro.syncopation] || '直拍';
+    if (elMetroBpmValue) elMetroBpmValue.textContent = String(metro.bpm);
+    if (elRailBpmValue) elRailBpmValue.textContent = String(metro.bpm);
+    if (elRailBpmSub) elRailBpmSub.textContent = `BPM · ${syncName}`;
+    if (elHudMetroSub) elHudMetroSub.textContent = `${metro.timeSignature} · ${syncName}`;
 
     metroSigButtons.forEach((btn) => {
       const active = btn.dataset.timesig === metro.timeSignature;
@@ -4176,35 +4268,67 @@
       btn.setAttribute('aria-checked', String(active));
     });
 
-    // 渲染互動拍點墊（依拍號自動切換 2 / 3 / 4 / 6 顆）
     const count = metro.beatStates.length;
-    elMetroBeatPads.className = `sync-pads beats-${count}`;
-    elMetroBeatPads.innerHTML = '';
 
-    metro.beatStates.forEach((beatState, idx) => {
-      const pad = document.createElement('button');
-      pad.type = 'button';
-      pad.className = `btn sync-pad is-${beatState}${idx === activeVisualBeat ? ' is-beat-now' : ''}`;
-      pad.dataset.beatIndex = String(idx);
-      pad.setAttribute(
-        'aria-label',
-        `第 ${idx + 1} 拍：${BEAT_STATE_LABELS[beatState] || '正拍'}（點擊切換）`
-      );
+    // 1. 進階彈窗內的互動拍點墊
+    if (elMetroBeatPads) {
+      elMetroBeatPads.className = `sync-pads beats-${count}`;
+      elMetroBeatPads.innerHTML = '';
 
-      const numSpan = document.createElement('span');
-      numSpan.textContent = String(idx + 1);
-      pad.appendChild(numSpan);
+      metro.beatStates.forEach((beatState, idx) => {
+        const pad = document.createElement('button');
+        pad.type = 'button';
+        pad.className = `btn sync-pad is-${beatState}${idx === activeVisualBeat ? ' is-beat-now' : ''}`;
+        pad.dataset.beatIndex = String(idx);
+        pad.setAttribute(
+          'aria-label',
+          `第 ${idx + 1} 拍：${BEAT_STATE_LABELS[beatState] || '正拍'}（點擊切換）`
+        );
 
-      const stateSmall = document.createElement('small');
-      stateSmall.textContent = BEAT_STATE_LABELS[beatState] || '正拍';
-      pad.appendChild(stateSmall);
+        const numSpan = document.createElement('span');
+        numSpan.textContent = String(idx + 1);
+        pad.appendChild(numSpan);
 
-      pad.addEventListener('click', () => {
-        inputModule.dispatchAction('CYCLE_METRO_BEAT', idx);
+        const stateSmall = document.createElement('small');
+        stateSmall.textContent = BEAT_STATE_LABELS[beatState] || '正拍';
+        pad.appendChild(stateSmall);
+
+        pad.addEventListener('click', () => {
+          inputModule.dispatchAction('CYCLE_METRO_BEAT', idx);
+        });
+
+        elMetroBeatPads.appendChild(pad);
       });
+    }
 
-      elMetroBeatPads.appendChild(pad);
-    });
+    // 2. 左側工作欄迷你拍點進度燈條
+    if (elRailMetroDots) {
+      elRailMetroDots.className = `rail-metro-dots beats-${count}`;
+      elRailMetroDots.innerHTML = '';
+      metro.beatStates.forEach((beatState, idx) => {
+        const dot = document.createElement('span');
+        dot.className = `rail-mdot is-${beatState}${idx === activeVisualBeat ? ' is-beat-now' : ''}`;
+        elRailMetroDots.appendChild(dot);
+      });
+    }
+
+    // 3. 收合態右上角大型視覺節拍燈格（點擊一樣可切換強拍／正拍／切分／休止）
+    if (elHudBeatPads) {
+      elHudBeatPads.className = `hud-beat-pads beats-${count}`;
+      elHudBeatPads.innerHTML = '';
+      metro.beatStates.forEach((beatState, idx) => {
+        const pad = document.createElement('button');
+        pad.type = 'button';
+        pad.className = `hud-beat-pad is-${beatState}${idx === activeVisualBeat ? ' is-beat-now' : ''}`;
+        pad.textContent = String(idx + 1);
+        pad.title = `第 ${idx + 1} 拍：${BEAT_STATE_LABELS[beatState] || '正拍'}（點擊切換）`;
+        pad.setAttribute('aria-label', pad.title);
+        pad.addEventListener('click', () => {
+          inputModule.dispatchAction('CYCLE_METRO_BEAT', idx);
+        });
+        elHudBeatPads.appendChild(pad);
+      });
+    }
 
     updateMetronomePlayUi(MetronomeEngine.isPlaying());
   }
@@ -4281,24 +4405,29 @@
     const runningItems = items.filter((item) => MultiTimerEngine.isRunning(item.id));
     const primaryRunning = MultiTimerEngine.getPrimaryRunningItem();
 
-    // 1. 更新左下角「多組計時」單鍵收納鈕（執行中直接顯示即時倒數）
+    // 1. 更新側欄與底部 Dock「計時」按鈕（執行中直接顯示即時倒數）
+    const isTimerOpen = Boolean(state.timers.drawerOpen);
+    const hasRun = runningItems.length > 0;
+    const timerBtnText = primaryRunning
+      ? `${formatTimerClock(MultiTimerEngine.getRemainingSec(primaryRunning))}${runningItems.length > 1 ? ` +${runningItems.length - 1}` : ''}`
+      : isTimerOpen
+        ? '收合計時'
+        : '計時';
+
     if (elBtnToggleTimerDrawer) {
-      const isOpen = Boolean(state.timers.drawerOpen);
-      elBtnToggleTimerDrawer.classList.toggle('is-open', isOpen);
-      elBtnToggleTimerDrawer.classList.toggle('is-running', runningItems.length > 0);
-      elBtnToggleTimerDrawer.setAttribute('aria-expanded', String(isOpen));
+      elBtnToggleTimerDrawer.classList.toggle('is-open', isTimerOpen);
+      elBtnToggleTimerDrawer.classList.toggle('is-running', hasRun);
+      elBtnToggleTimerDrawer.setAttribute('aria-expanded', String(isTimerOpen));
     }
     if (elTimerDrawerBtnText) {
-      if (primaryRunning) {
-        const clock = formatTimerClock(MultiTimerEngine.getRemainingSec(primaryRunning));
-        const extra = runningItems.length > 1 ? ` +${runningItems.length - 1}` : '';
-        elTimerDrawerBtnText.textContent = `${clock}${extra}`;
-      } else {
-        elTimerDrawerBtnText.textContent = state.timers.drawerOpen ? '收合計時' : '多組計時';
-      }
+      elTimerDrawerBtnText.textContent = timerBtnText;
     }
-    if (elTimerDrawerChevron) {
-      elTimerDrawerChevron.textContent = state.timers.drawerOpen ? '▴' : '▾';
+    if (elBtnDockTimer) {
+      elBtnDockTimer.classList.toggle('is-open', isTimerOpen);
+      elBtnDockTimer.classList.toggle('is-running', hasRun);
+    }
+    if (elDockTimerLabel) {
+      elDockTimerLabel.textContent = timerBtnText;
     }
 
     // 2. 更新循序連播按鈕狀態（課表頁＋底部抽屜同步）
@@ -4821,7 +4950,6 @@
       btn.addEventListener('click', () => {
         selectedCellKey = null;
         inputModule.dispatchAction('SET_ROOT', opt.pc);
-        setRootPopoverOpen(false);
       });
 
       fragment.appendChild(btn);
@@ -4871,70 +4999,39 @@
       view.hidden = !active;
     });
 
-    // 2. 頂部快捷切換按鈕（五度圈）與清爽放大三欄工作台移駐
-    const isFocusActive =
-      Boolean(state.display.focusMode) && state.ui.activeTab === 'view-fretboard';
-    document.body.classList.toggle('is-focus-mode', isFocusActive);
+    // 2. 提案 B+C 融合雙態（展開左側直向欄 ↔ 收合滿寬純淨譜架＋底部懸浮 Dock）
+    const isFretboardTab = state.ui.activeTab === 'view-fretboard';
+    const isRailCollapsed = Boolean(state.display.focusMode) && isFretboardTab;
+    const isFocusActive = isRailCollapsed;
+    document.body.classList.toggle('is-fretboard-tab', isFretboardTab);
+    document.body.classList.toggle('is-rail-collapsed', isRailCollapsed);
+    document.body.classList.toggle('is-focus-mode', false);
 
-    // 無縫搬移同一個節拍器面板、音符細分群組與音點資訊膠囊（不中斷節拍器發聲）
-    if (elMetronomePanel && elFocusMetroSlot && elTopDeckHybrid) {
-      const targetMetroParent = isFocusActive ? elFocusMetroSlot : elTopDeckHybrid;
-      if (elMetronomePanel.parentElement !== targetMetroParent) {
-        targetMetroParent.appendChild(elMetronomePanel);
-      }
+    if (elBtnToggleRail) {
+      elBtnToggleRail.classList.toggle('is-active', isRailCollapsed);
+      elBtnToggleRail.setAttribute('aria-pressed', String(isRailCollapsed));
     }
-    if (elMetroSubdivGroup && elMetroRow1 && elMetroSubdivWrap) {
-      const targetSubdivParent = isFocusActive ? elMetroRow1 : elMetroSubdivWrap;
-      if (elMetroSubdivGroup.parentElement !== targetSubdivParent) {
-        targetSubdivParent.appendChild(elMetroSubdivGroup);
-      }
+    if (elBtnToggleRailIcon) {
+      elBtnToggleRailIcon.textContent = isRailCollapsed ? '▶' : '◀';
     }
-    if (elNoteInspector && elFocusInspectorSlot && elFooterInspectorSlot) {
-      const targetInspectorParent = isFocusActive ? elFocusInspectorSlot : elFooterInspectorSlot;
-      if (elNoteInspector.parentElement !== targetInspectorParent) {
-        targetInspectorParent.appendChild(elNoteInspector);
-      }
+    if (elBtnToggleRailText) {
+      elBtnToggleRailText.textContent = isRailCollapsed ? '展開側欄' : '收合側欄';
     }
 
-    if (elBtnFocusMode) {
-      elBtnFocusMode.classList.toggle('is-active', isFocusActive);
-      elBtnFocusMode.setAttribute('aria-pressed', String(isFocusActive));
-    }
-
-    const isLargeTones =
-      Boolean(state.display.largeChordTones) && state.ui.activeTab === 'view-fretboard';
+    const isLargeTones = Boolean(state.display.largeChordTones) && isFretboardTab;
     document.body.classList.toggle('is-large-tones', isLargeTones);
     if (elBtnLargeTones) {
       elBtnLargeTones.classList.toggle('is-active', isLargeTones);
       elBtnLargeTones.setAttribute('aria-pressed', String(isLargeTones));
     }
 
-    const circleRenderOptions = {
-      autoEnabled: Boolean(state.circle.autoEnabled),
-      autoStatusText: getCircleCenterAutoStatus(state),
-      onCenterClick: toggleCircleAutoCycle
-    };
-
-    if (isFocusActive && elFocusCofSlot) {
-      CircleOfFifthsRenderer.renderCompactMajorOnly(
-        elFocusCofSlot,
-        triad,
-        (pc) => {
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          inputModule.dispatchAction('SET_ROOT', pc);
-        },
-        circleRenderOptions
-      );
-    }
-
-    const showCircle = Boolean(state.display.showCircleOfFifths);
-    elBtnToggleCircle.classList.toggle('is-active', showCircle);
-    elBtnToggleCircle.setAttribute('aria-pressed', String(showCircle));
-    elCirclePanel.hidden = !showCircle;
-    elPracticeLayout.classList.toggle('has-circle', showCircle);
-
     const isVoicingDrawerOpen = Boolean(state.voicing.drawerOpen);
+    const isTimerDrawerOpen = Boolean(state.timers.drawerOpen);
+    document.body.classList.toggle(
+      'has-bottom-drawer',
+      isFretboardTab && (isVoicingDrawerOpen || isTimerDrawerOpen)
+    );
+
     if (elCloseVoicingBar) {
       elCloseVoicingBar.hidden = !isVoicingDrawerOpen;
     }
@@ -4943,36 +5040,43 @@
       elBtnToggleVoicingDrawer.setAttribute('aria-expanded', String(isVoicingDrawerOpen));
     }
     if (elVoicingDrawerBtnText) {
-      elVoicingDrawerBtnText.textContent = isVoicingDrawerOpen ? '收合行進' : '行進控制';
+      elVoicingDrawerBtnText.textContent = isVoicingDrawerOpen ? '收合行進' : '行進';
     }
-    if (elVoicingDrawerChevron) {
-      elVoicingDrawerChevron.textContent = isVoicingDrawerOpen ? '▴' : '▾';
+    if (elBtnDockVoicing) {
+      elBtnDockVoicing.classList.toggle('is-open', isVoicingDrawerOpen);
     }
-
-    if (showCircle) {
-      CircleOfFifthsRenderer.render(
-        elCircleStage,
-        triad,
-        (pc) => {
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          inputModule.dispatchAction('SET_ROOT', pc);
-        },
-        circleRenderOptions
-      );
+    if (elDockVoicingLabel) {
+      elDockVoicingLabel.textContent = isVoicingDrawerOpen ? '收合行進' : '行進';
     }
-    renderCircleAutoUi(state);
-
-    // 3. 基本和弦與顯示控制列（方案 B 根音按鈕同步目前主音）
-    if (elRootTriggerLabel) {
-      elRootTriggerLabel.textContent = `根音 ${triad.rootName}`;
+    if (elDockChordLabel) {
+      elDockChordLabel.textContent = triad.displayName;
     }
 
-    elRootSelector.querySelectorAll('.root-btn').forEach((btn) => {
-      const active = Number(btn.dataset.rootPc) === state.chord.rootPc;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-checked', String(active));
-    });
+    const hasActiveFilter =
+      state.filters.stringSet !== 'all' ||
+      state.filters.inversion !== 'all' ||
+      state.filters.minFret > 0 ||
+      state.filters.maxFret < state.fretboard.maxFrets;
+    if (elBtnRailFilter) {
+      elBtnRailFilter.classList.toggle('is-active', hasActiveFilter);
+    }
+    if (elRailFilterLabel) {
+      elRailFilterLabel.textContent = hasActiveFilter ? '篩選中' : '篩選';
+    }
+    if (elBtnDockFilter) {
+      elBtnDockFilter.classList.toggle('is-active', hasActiveFilter);
+    }
+
+    refreshCircleTurntablesOnly(state);
+
+    // 3. 基本和弦與顯示控制列
+    if (elRootSelector) {
+      elRootSelector.querySelectorAll('.root-btn').forEach((btn) => {
+        const active = Number(btn.dataset.rootPc) === state.chord.rootPc;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-checked', String(active));
+      });
+    }
 
     renderMetronomeUi(state.metronome);
     renderMultiTimers(state);
@@ -5074,18 +5178,10 @@
     elSelectAccidental.value = state.display.accidentalPref;
     elSelectAutoplayMs.value = String(state.voicing.autoplayMs);
 
-    // 6. 和弦標題與三色組成音圖例（清爽模式下重排為精簡 3 層＋把位膠囊，與五度圈／節拍器齊平）
-    if (isFocusActive) {
-      elChordTitle.textContent = triad.displayName;
-      if (elChordTypeZh) {
-        elChordTypeZh.textContent = triad.type.nameZh;
-        elChordTypeZh.hidden = false;
-      }
-    } else {
-      elChordTitle.textContent = `${triad.displayName}（${triad.type.nameZh}）`;
-      if (elChordTypeZh) {
-        elChordTypeZh.hidden = true;
-      }
+    // 6. 極簡和弦標題與組成音圖例
+    elChordTitle.textContent = triad.displayName;
+    if (elChordTypeZh) {
+      elChordTypeZh.hidden = true;
     }
     elChordFormula.textContent = triad.type.formula;
 
@@ -5202,17 +5298,19 @@
         ? '全部轉位'
         : MusicTheory.INVERSIONS[state.filters.inversion].fullLabel;
     const rangeDesc = `第 ${minFret}–${maxFret} 格`;
-    if (isCrossingMode) {
-      elFretboardModeHint.textContent = `跨弦行進（Crossing Board）：同把位垂直跨 4-5-6 ↔ 1-2-3 弦 · ${invDesc} · ${rangeDesc}`;
-    } else {
-      elFretboardModeHint.textContent =
-        state.filters.stringSet !== 'all' ||
-        state.filters.inversion !== 'all' ||
-        minFret > 0 ||
-        maxFret < totalFrets ||
-        isTraversalMode
-          ? `篩選中：${setDesc} · ${invDesc} · ${rangeDesc}（符合 ${inRangeVoicings.length} 組 Close Voicing，格差 ≤ 5）`
-          : '由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦';
+    if (elFretboardModeHint) {
+      if (isCrossingMode) {
+        elFretboardModeHint.textContent = `跨弦行進（Crossing Board）：同把位垂直跨 4-5-6 ↔ 1-2-3 弦 · ${invDesc} · ${rangeDesc}`;
+      } else {
+        elFretboardModeHint.textContent =
+          state.filters.stringSet !== 'all' ||
+          state.filters.inversion !== 'all' ||
+          minFret > 0 ||
+          maxFret < totalFrets ||
+          isTraversalMode
+            ? `篩選中：${setDesc} · ${invDesc} · ${rangeDesc}（符合 ${inRangeVoicings.length} 組 Close Voicing，格差 ≤ 5）`
+            : '由上至下：第 1 弦 (E) → 第 6 弦 (E)｜標準調弦';
+      }
     }
 
     const renderMeta = FretboardRenderer.render(elFretboardStage, triad, {
@@ -5330,15 +5428,19 @@
     const isOnline = navigator.onLine;
     const syncInfo = CloudSyncAdapter.getStatus();
     const isSyncing = isOnline && syncInfo.status === 'syncing';
-
-    elNetworkStatus.classList.toggle('status-online', isOnline && !isSyncing);
-    elNetworkStatus.classList.toggle('status-syncing', isSyncing);
-    elNetworkStatus.classList.toggle('status-offline', !isOnline);
-
     const statusText = getDetailedNetworkStatusText();
-    elNetworkStatusText.textContent = statusText;
-    elNetworkStatus.title = statusText;
-    elNetworkStatus.setAttribute('aria-label', statusText);
+
+    [elNetworkStatus, elRailNetworkStatus, elHudNetworkStatus].forEach((el) => {
+      if (!el) return;
+      el.classList.toggle('status-online', isOnline && !isSyncing);
+      el.classList.toggle('status-syncing', isSyncing);
+      el.classList.toggle('status-offline', !isOnline);
+      el.title = statusText;
+      el.setAttribute('aria-label', statusText);
+    });
+    if (elNetworkStatusText) {
+      elNetworkStatusText.textContent = statusText;
+    }
   }
 
   function renderSyncUi(syncStatus) {
@@ -5491,61 +5593,62 @@
       showToast('已清除本機雲端同步設定');
     });
 
-    elBtnToggleCircle.addEventListener('click', () => {
-      inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS');
-    });
-
-    elBtnFocusMode?.addEventListener('click', () => {
-      setRootPopoverOpen(false);
-      inputModule.dispatchAction('TOGGLE_FOCUS_MODE', true);
-    });
-
-    elBtnFocusRestore?.addEventListener('click', () => {
-      inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+    // 提案 B+C 融合版：側欄收合切換、聚合彈窗與底部懸浮 Dock 互動
+    elBtnToggleRail?.addEventListener('click', () => {
+      closePopover();
+      inputModule.dispatchAction('TOGGLE_FOCUS_MODE');
     });
 
     elBtnLargeTones?.addEventListener('click', () => {
       inputModule.dispatchAction('TOGGLE_LARGE_CHORD_TONES');
     });
 
-    // 方案 B 根音收合器與 12 半音彈出面板互動
-    elBtnRootPrev?.addEventListener('click', () => {
-      selectedCellKey = null;
-      inputModule.dispatchAction('STEP_ROOT_SEMITONE', -1);
+    elBtnRailCirclePop?.addEventListener('click', () => openPopover('chord'));
+    elBtnRailFilter?.addEventListener('click', () => openPopover('filter'));
+    elBtnRailMetroMore?.addEventListener('click', () => openPopover('metro'));
+    elBtnRailSettings?.addEventListener('click', () => {
+      closePopover();
+      stopAutoplay(true);
+      inputModule.dispatchAction('SET_ACTIVE_TAB', 'view-settings');
     });
 
-    elBtnRootNext?.addEventListener('click', () => {
-      selectedCellKey = null;
-      inputModule.dispatchAction('STEP_ROOT_SEMITONE', 1);
+    elBtnDockChord?.addEventListener('click', () => openPopover('chord'));
+    elBtnDockFilter?.addEventListener('click', () => openPopover('filter'));
+    elBtnDockMetro?.addEventListener('click', () => openPopover('metro'));
+    elBtnDockVoicing?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_VOICING_DRAWER');
+    });
+    elBtnDockTimer?.addEventListener('click', () => {
+      inputModule.dispatchAction('TOGGLE_TIMER_DRAWER');
+    });
+    elBtnDockSettings?.addEventListener('click', () => {
+      closePopover();
+      stopAutoplay(true);
+      inputModule.dispatchAction('SET_ACTIVE_TAB', 'view-settings');
     });
 
-    elBtnRootTrigger?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setRootPopoverOpen(elRootPopover.hidden);
+    popCloseButtons.forEach((btn) => {
+      btn.addEventListener('click', closePopover);
+    });
+    elPopoverOverlay?.addEventListener('click', (e) => {
+      if (e.target === elPopoverOverlay) closePopover();
     });
 
-    elBtnRootPopoverClose?.addEventListener('click', () => {
-      setRootPopoverOpen(false);
+    [elRailNetworkStatus, elHudNetworkStatus].forEach((el) => {
+      el?.addEventListener('click', () => {
+        showToast(getDetailedNetworkStatusText());
+      });
     });
 
-    document.addEventListener('click', (e) => {
-      if (
-        elRootPopover &&
-        !elRootPopover.hidden &&
-        !elRootPopover.contains(e.target) &&
-        !elBtnRootTrigger.contains(e.target)
-      ) {
-        setRootPopoverOpen(false);
-      }
-    });
-
-    // 方案 C 進階互動節拍器事件
+    // 進階互動節拍器事件（彈窗、左側工作欄、收合態大型節拍燈三處共用）
     const handleToggleMetronome = () => {
       const playing = MetronomeEngine.toggle();
       updateMetronomePlayUi(playing);
     };
 
     elBtnMetroPlay?.addEventListener('click', handleToggleMetronome);
+    elBtnRailMetroPlay?.addEventListener('click', handleToggleMetronome);
+    elBtnHudMetroPlay?.addEventListener('click', handleToggleMetronome);
 
     metroBpmButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -5592,8 +5695,8 @@
         if (e.key === 'Escape') {
           if (elTimerModal && !elTimerModal.hidden) {
             closeTimerModal();
-          } else if (elRootPopover && !elRootPopover.hidden) {
-            setRootPopoverOpen(false);
+          } else if (activePopoverName) {
+            closePopover();
           } else if (StateStore.getState().display.focusMode) {
             inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
           }
@@ -5649,17 +5752,13 @@
       true
     );
 
-    elBtnCloseCircle.addEventListener('click', () => {
-      inputModule.dispatchAction('TOGGLE_CIRCLE_OF_FIFTHS', false);
-    });
-
-    elBtnCircleCcw.addEventListener('click', () => {
+    elBtnCircleCcw?.addEventListener('click', () => {
       selectedCellKey = null;
       resetCircleAutoProgress(MetronomeEngine.isPlaying());
       inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
     });
 
-    elBtnCircleCw.addEventListener('click', () => {
+    elBtnCircleCw?.addEventListener('click', () => {
       selectedCellKey = null;
       resetCircleAutoProgress(MetronomeEngine.isPlaying());
       inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
