@@ -781,17 +781,41 @@ button:focus-visible {
 .focus-inspector-slot,
 .focus-cof-slot,
 .focus-metro-slot,
-.btn-focus-large-tones,
 .btn-focus-restore {
   display: none;
 }
 
 .footer-right-group {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.fretboard-footer-bar {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+
+.fretboard-footer-bar .footer-left-group {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fretboard-footer-bar .tuning-hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fretboard-footer-bar .note-inspector-inline {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .footer-inspector-slot {
@@ -1970,6 +1994,7 @@ body.is-focus-mode .tone-pill {
 }
 
 body.is-focus-mode .focus-actions-group,
+body.is-focus-mode .btn-focus-toggle,
 body.is-focus-mode .footer-inspector-slot {
   display: none !important;
 }
@@ -2028,31 +2053,6 @@ body.is-focus-mode .tuning-hint {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-body.is-focus-mode .btn-focus-large-tones {
-  display: inline-flex;
-  flex-shrink: 0;
-  min-height: var(--touch-min);
-  padding: 0 13px;
-  background-color: var(--bg-control);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-  gap: 6px;
-}
-
-body.is-focus-mode .btn-focus-large-tones:hover {
-  background-color: #273549;
-}
-
-body.is-focus-mode .btn-focus-large-tones.is-active {
-  background-color: var(--accent-soft);
-  border-color: var(--accent);
-  color: #e0f2fe;
 }
 
 body.is-focus-mode .btn-focus-restore {

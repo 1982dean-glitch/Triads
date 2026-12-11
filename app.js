@@ -3887,7 +3887,6 @@
   const elBtnFocusMode = document.getElementById('btn-focus-mode');
   const elBtnFocusModeText = document.getElementById('btn-focus-mode-text');
   const elBtnLargeTones = document.getElementById('btn-large-tones');
-  const elBtnFocusLargeTones = document.getElementById('btn-focus-large-tones');
   const elChordTonesHero = document.getElementById('chord-tones-hero');
   const elChordTonesLegend = document.getElementById('chord-tones-legend');
   const elNoteInspector = document.getElementById('note-inspector');
@@ -4905,11 +4904,10 @@
     const isLargeTones =
       Boolean(state.display.largeChordTones) && state.ui.activeTab === 'view-fretboard';
     document.body.classList.toggle('is-large-tones', isLargeTones);
-    [elBtnLargeTones, elBtnFocusLargeTones].forEach((btn) => {
-      if (!btn) return;
-      btn.classList.toggle('is-active', isLargeTones);
-      btn.setAttribute('aria-pressed', String(isLargeTones));
-    });
+    if (elBtnLargeTones) {
+      elBtnLargeTones.classList.toggle('is-active', isLargeTones);
+      elBtnLargeTones.setAttribute('aria-pressed', String(isLargeTones));
+    }
 
     const circleRenderOptions = {
       autoEnabled: Boolean(state.circle.autoEnabled),
@@ -5506,11 +5504,9 @@
       inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
     });
 
-    const handleToggleLargeTones = () => {
+    elBtnLargeTones?.addEventListener('click', () => {
       inputModule.dispatchAction('TOGGLE_LARGE_CHORD_TONES');
-    };
-    elBtnLargeTones?.addEventListener('click', handleToggleLargeTones);
-    elBtnFocusLargeTones?.addEventListener('click', handleToggleLargeTones);
+    });
 
     // 方案 B 根音收合器與 12 半音彈出面板互動
     elBtnRootPrev?.addEventListener('click', () => {

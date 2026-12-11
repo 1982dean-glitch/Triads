@@ -368,29 +368,6 @@
                     </div>
                   </div>
 
-                  <div class="focus-actions-group">
-                    <button
-                      type="button"
-                      id="btn-focus-mode"
-                      class="btn btn-focus-toggle"
-                      aria-pressed="false"
-                      title="切換指板清爽最大化畫面（Esc 可還原）"
-                    >
-                      <span aria-hidden="true">⛶</span>
-                      <span id="btn-focus-mode-text">清爽放大</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="btn-large-tones"
-                      class="btn btn-large-tones-toggle"
-                      aria-pressed="false"
-                      title="切換於指板上方放大顯示和弦組成音"
-                    >
-                      <span aria-hidden="true">🔍</span>
-                      <span id="btn-large-tones-text">放大組成音</span>
-                    </button>
-                  </div>
-
                   <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
                   <div id="focus-inspector-slot" class="focus-inspector-slot"></div>
                 </div>
@@ -495,13 +472,23 @@
                 <span id="scroll-hint" class="scroll-hint" hidden>← 可左右滑動檢視至第 22 格 →</span>
                 <button
                   type="button"
-                  id="btn-focus-large-tones"
-                  class="btn btn-focus-large-tones"
+                  id="btn-large-tones"
+                  class="btn btn-large-tones-toggle"
                   aria-pressed="false"
                   title="切換於指板上方放大顯示和弦組成音"
                 >
                   <span aria-hidden="true">🔍</span>
-                  <span>放大組成音</span>
+                  <span id="btn-large-tones-text">放大組成音</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-focus-mode"
+                  class="btn btn-focus-toggle"
+                  aria-pressed="false"
+                  title="切換指板清爽最大化畫面（Esc 可還原）"
+                >
+                  <span aria-hidden="true">⛶</span>
+                  <span id="btn-focus-mode-text">清爽放大</span>
                 </button>
                 <button
                   type="button"
