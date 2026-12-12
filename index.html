@@ -333,6 +333,16 @@
               <div class="floating-dock stage-footer-right">
                 <button
                   type="button"
+                  id="btn-pedal-focus"
+                  class="btn dock-btn btn-pedal-focus-toggle"
+                  aria-pressed="false"
+                  title="iPad 獨立 PWA 專用：鎖定藍牙腳踏板鍵盤訊號接收"
+                >
+                  <span aria-hidden="true">🦶</span>
+                  <span id="btn-pedal-focus-text">踏板接收</span>
+                </button>
+                <button
+                  type="button"
                   id="btn-large-tones"
                   class="btn dock-btn btn-large-tones-toggle"
                   aria-pressed="false"
@@ -564,12 +574,18 @@
           <article class="card card-full pedal-guide-card" aria-label="藍牙腳踏板快捷鍵對照表">
             <div class="card-header">
               <h2>藍牙腳踏板快捷鍵對照（M-VAVE Chocolate Plus）</h2>
-              <span class="badge badge-info">Bluetooth HID 鍵盤模式</span>
+              <span class="badge badge-info">Bluetooth HID · v28</span>
             </div>
 
             <p class="card-desc">
-              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，依下方 3 組 Bank（每組 4 顆踩釘）設定對應按鍵即可免手操作練琴；觸發時畫面會顯示即時 Toast 確認訊息，且於輸入框或計時器編輯彈窗內自動暫停監聽。
+              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，依下方 3 組 Bank（每組 4 顆踩釘）設定對應按鍵即可免手操作練琴。<strong>iPad 主畫面獨立 PWA 使用前，請先點一下指板右下角「🦶 踏板接收」（或下方按鈕）以啟動 WebKit 藍牙鍵盤接收通道</strong>。
             </p>
+
+            <div class="pedal-guide-actions">
+              <button type="button" id="btn-pedal-focus-settings" class="btn btn-primary">
+                🦶 啟動／測試腳踏板接收（鎖定焦點）
+              </button>
+            </div>
 
             <div class="pedal-banks-grid">
               <section class="pedal-bank" aria-label="Bank 1 快捷鍵">
@@ -943,6 +959,18 @@
       </form>
     </div>
   </div>
+
+  <!-- iPadOS 獨立 PWA 藍牙鍵盤／腳踏板隱藏焦點接收器（無 inputmode="none" 以維持 WebKit 硬體鍵盤通道） -->
+  <textarea
+    id="pedal-key-sink"
+    class="pedal-key-sink"
+    aria-hidden="true"
+    tabindex="-1"
+    autocomplete="off"
+    autocorrect="off"
+    autocapitalize="off"
+    spellcheck="false"
+  ></textarea>
 
   <!-- 浮動通知提示 -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
