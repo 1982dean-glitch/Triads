@@ -5682,8 +5682,9 @@
       });
     });
 
-    // 註冊 M-VAVE Chocolate Plus（固定 Bank 1 + 長按 D 鍵 0.6 秒切換 Layer 1 / 2 / 3）與實體鍵盤控制模組
+    // 註冊 M-VAVE Chocolate Plus（固定 Bank 1 + 長按 C/D 鍵 0.6 秒雙向切換 Layer 1 / 2 / 3）與實體鍵盤控制模組
     inputModule.registerCustomInput('m-vave-chocolate-plus', ({ dispatchAction, getState }) => {
+      const STRING_SET_CYCLE = ['all', '1-2-3', '2-3-4', '3-4-5', '4-5-6'];
       const LONG_PRESS_MS = 600;
 
       const LAYER_META = {
@@ -5823,9 +5824,14 @@
         );
       };
 
-      const actionStepVoicingLoop = () => {
-        stepVoicing(1);
-        showToast(formatVoicingLoopToast());
+      const actionCycleStringSet = () => {
+        const curSet = getState().filters.stringSet;
+        const curIdx = STRING_SET_CYCLE.indexOf(curSet);
+        const nextSet = STRING_SET_CYCLE[(curIdx + 1) % STRING_SET_CYCLE.length];
+        selectedCellKey = null;
+        dispatchAction('SET_STRING_SET', nextSet);
+        const label = nextSet === 'all' ? '全部弦' : MusicTheory.STRING_SETS[nextSet].label;
+        showToast(`踏板 L1：弦組 ${label}`);
       };
 
       const showEmptyLayerToast = () => {
@@ -5844,7 +5850,7 @@
       // Switch D（ArrowRight）短按依目前層級執行
       const executeSwitchDShortPress = () => {
         if (pedalLayer === 1) {
-          actionStepVoicingLoop();
+          actionCycleStringSet();
         } else {
           showEmptyLayerToast();
         }

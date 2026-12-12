@@ -118,7 +118,7 @@
      * 踩釘 A（`Space`）：節拍器開始／停止
      * 踩釘 B（`T`）：五度圈逆時針 ↺（四度進行）
      * 踩釘 C（`ArrowLeft`）：短按（< 600ms）執行五度圈順時針 ↻（五度進行）；長按（≥ 600ms）逆向切換 `Layer 1 → Layer 3 → Layer 2 → Layer 1`
-     * 踩釘 D（`ArrowRight`）：短按（< 600ms）執行 Close Voicing 把位迴圈切換；長按（≥ 600ms）正向切換 `Layer 1 → Layer 2 → Layer 3 → Layer 1`
+     * 踩釘 D（`ArrowRight`）：短按（< 600ms）循環切換弦組（`all → 1-2-3 → 2-3-4 → 3-4-5 → 4-5-6`）；長按（≥ 600ms）正向切換 `Layer 1 → Layer 2 → Layer 3 → Layer 1`
    * **Layer 2 / Layer 3（預留空層）**：A / B / C / D 短按目前留白（僅顯示尚未設定 Toast 提示），長按 C（逆向）或 D（正向）滿 0.6 秒皆可隨時切換層級。
 3. **額外輔助快捷鍵**：
    * `P`（切換 Close Voicing 自動步進播放）、`C`（切換五度圈自動換調）、`-` / `=`（節拍器 BPM `−5` / `+5`）、`ArrowUp` / `ArrowDown`（節拍器 BPM `+1` / `−1`）。
