@@ -5700,10 +5700,16 @@
       let lastHandledKeyupEvent = null;
       let lastKeydownHandledAt = 0;
 
-      // Switch D（ArrowRight）短按 vs 長按 600ms 狀態
-      let arrowRightPressed = false;
-      let arrowRightLongPressTriggered = false;
-      let arrowRightLongPressTimer = null;
+      // Switch C（ArrowLeft）與 Switch D（ArrowRight）各自獨立的短按／長按 600ms 狀態
+      const createPressSlot = () => ({
+        pressed: false,
+        longPressTriggered: false,
+        timer: null
+      });
+      const pressSlots = {
+        left: createPressSlot(),
+        right: createPressSlot()
+      };
 
       const isEditableElement = (target) => {
         if (!target || !(target instanceof Element)) return false;
@@ -5719,17 +5725,18 @@
         });
       };
 
-      const clearArrowRightTimer = () => {
-        if (arrowRightLongPressTimer) {
-          clearTimeout(arrowRightLongPressTimer);
-          arrowRightLongPressTimer = null;
+      const clearPressSlot = (slot) => {
+        if (slot.timer) {
+          clearTimeout(slot.timer);
+          slot.timer = null;
         }
+        slot.pressed = false;
+        slot.longPressTriggered = false;
       };
 
-      const resetArrowRightState = () => {
-        clearArrowRightTimer();
-        arrowRightPressed = false;
-        arrowRightLongPressTriggered = false;
+      const resetLongPressStates = () => {
+        clearPressSlot(pressSlots.left);
+        clearPressSlot(pressSlots.right);
       };
 
       const updatePedalLayerUi = () => {
@@ -5737,7 +5744,7 @@
         pedalLayerButtons.forEach((btn) => {
           btn.classList.remove('is-layer-1', 'is-layer-2', 'is-layer-3');
           btn.classList.add(`is-layer-${pedalLayer}`);
-          btn.setAttribute('aria-label', `${meta.shortLabel}（點擊或長按踩釘 D 0.6 秒切換）`);
+          btn.setAttribute('aria-label', `${meta.shortLabel}（點擊或長按踩釘 C／D 0.6 秒切換）`);
           const labelEl = btn.querySelector('.pedal-layer-text');
           if (labelEl) {
             labelEl.textContent = meta.shortLabel;
@@ -5747,10 +5754,13 @@
         });
       };
 
-      const cyclePedalLayer = () => {
-        pedalLayer = (pedalLayer % 3) + 1;
+      const cyclePedalLayer = (delta = 1) => {
+        pedalLayer = ((pedalLayer - 1 + delta + 3) % 3) + 1;
         updatePedalLayerUi();
-        showToast(LAYER_META[pedalLayer].toastLabel);
+        const dirIcon = delta < 0 ? '◀' : '▶';
+        const layerDesc =
+          pedalLayer === 1 ? 'Layer 1（主練習層）' : `Layer ${pedalLayer}（預留空層）`;
+        showToast(`踏板切換 ${dirIcon} ${layerDesc}`);
       };
 
       const ensureKeyboardFocus = () => {
@@ -5822,6 +5832,15 @@
         showToast(`踏板 L${pedalLayer}：此按鍵尚未設定功能`);
       };
 
+      // Switch C（ArrowLeft）短按依目前層級執行
+      const executeSwitchCShortPress = () => {
+        if (pedalLayer === 1) {
+          actionStepCircle(1);
+        } else {
+          showEmptyLayerToast();
+        }
+      };
+
       // Switch D（ArrowRight）短按依目前層級執行
       const executeSwitchDShortPress = () => {
         if (pedalLayer === 1) {
@@ -5831,12 +5850,31 @@
         }
       };
 
+      const isArrowLeftEvent = (key, code, keyCode) =>
+        key === 'ArrowLeft' ||
+        key === 'Left' ||
+        key === 'UIKeyInputLeftArrow' ||
+        code === 'ArrowLeft' ||
+        keyCode === 37;
+
       const isArrowRightEvent = (key, code, keyCode) =>
         key === 'ArrowRight' ||
         key === 'Right' ||
         key === 'UIKeyInputRightArrow' ||
         code === 'ArrowRight' ||
         keyCode === 39;
+
+      const startLongPressSlot = (slot, layerDelta) => {
+        if (slot.pressed) return;
+        slot.pressed = true;
+        slot.longPressTriggered = false;
+        if (slot.timer) clearTimeout(slot.timer);
+        slot.timer = setTimeout(() => {
+          slot.timer = null;
+          slot.longPressTriggered = true;
+          cyclePedalLayer(layerDelta);
+        }, LONG_PRESS_MS);
+      };
 
       const executeShortcutCommand = ({ key, code, keyCode, repeat, rawEvent }) => {
         // 正規化不斷行空白 (\u00A0)、全形空白 (\u3000)、全形英數與標準注音鍵位（避免 Gboard／注音模式擋下按鍵）
@@ -5868,12 +5906,7 @@
           normKey === 'Spacebar' ||
           safeKeyCode === 32 ||
           safeKeyCode === 160;
-        const isArrowLeft =
-          key === 'ArrowLeft' ||
-          key === 'Left' ||
-          key === 'UIKeyInputLeftArrow' ||
-          safeCode === 'ArrowLeft' ||
-          safeKeyCode === 37;
+        const isArrowLeft = isArrowLeftEvent(key, safeCode, safeKeyCode);
         const isArrowRight = isArrowRightEvent(key, safeCode, safeKeyCode);
         const isArrowUp =
           key === 'ArrowUp' ||
@@ -5916,29 +5949,19 @@
           return true;
         }
 
-        // Switch C（ArrowLeft）
+        // Switch C（ArrowLeft）：短按於 keyup 執行；長按滿 600ms 逆向切換 Layer 1 → 3 → 2 → 1
         if (isArrowLeft) {
           preventIfPossible(true);
           if (repeat) return true;
-          if (pedalLayer === 1) actionStepCircle(1);
-          else showEmptyLayerToast();
+          startLongPressSlot(pressSlots.left, -1);
           return true;
         }
 
-        // Switch D（ArrowRight）：短按於 keyup 執行；長按滿 600ms 切換 Layer 1 → 2 → 3 → 1
+        // Switch D（ArrowRight）：短按於 keyup 執行；長按滿 600ms 正向切換 Layer 1 → 2 → 3 → 1
         if (isArrowRight) {
           preventIfPossible(true);
           if (repeat) return true;
-          if (!arrowRightPressed) {
-            arrowRightPressed = true;
-            arrowRightLongPressTriggered = false;
-            clearArrowRightTimer();
-            arrowRightLongPressTimer = setTimeout(() => {
-              arrowRightLongPressTimer = null;
-              arrowRightLongPressTriggered = true;
-              cyclePedalLayer();
-            }, LONG_PRESS_MS);
-          }
+          startLongPressSlot(pressSlots.right, 1);
           return true;
         }
 
@@ -6005,7 +6028,7 @@
           code === 'Escape' ||
           keyCode === 27
         ) {
-          resetArrowRightState();
+          resetLongPressStates();
           if (elTimerModal && !elTimerModal.hidden) {
             closeTimerModal();
           } else if (closeLegacyRootPopoverIfAny()) {
@@ -6051,21 +6074,24 @@
         const keyCode = e.keyCode || e.which || 0;
         const code = typeof e.code === 'string' ? e.code : '';
 
-        if (!isArrowRightEvent(e.key, code, keyCode)) return;
-        if (!arrowRightPressed) return;
+        const isLeft = isArrowLeftEvent(e.key, code, keyCode);
+        const isRight = isArrowRightEvent(e.key, code, keyCode);
+        if (!isLeft && !isRight) return;
+
+        const slot = isLeft ? pressSlots.left : pressSlots.right;
+        if (!slot.pressed) return;
 
         e.preventDefault();
         e.stopPropagation();
 
-        clearArrowRightTimer();
-        const wasLongPress = arrowRightLongPressTriggered;
-        arrowRightPressed = false;
-        arrowRightLongPressTriggered = false;
+        const wasLongPress = slot.longPressTriggered;
+        clearPressSlot(slot);
 
         if (!wasLongPress) {
           if (elTimerModal && !elTimerModal.hidden) return;
           if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
-          executeSwitchDShortPress();
+          if (isLeft) executeSwitchCShortPress();
+          else executeSwitchDShortPress();
         }
       };
 
@@ -6118,12 +6144,12 @@
         if (document.visibilityState === 'visible') {
           ensureKeyboardFocus();
         } else {
-          resetArrowRightState();
+          resetLongPressStates();
         }
       };
 
       const handleLayerBadgeClick = () => {
-        cyclePedalLayer();
+        cyclePedalLayer(1);
       };
 
       pedalLayerButtons.forEach((btn) => {
@@ -6141,7 +6167,7 @@
       document.addEventListener('keydown', handleKeyDown, true);
       window.addEventListener('keyup', handleKeyUp, true);
       document.addEventListener('keyup', handleKeyUp, true);
-      window.addEventListener('blur', resetArrowRightState);
+      window.addEventListener('blur', resetLongPressStates);
       window.addEventListener('focus', ensureKeyboardFocus);
       window.addEventListener('pageshow', ensureKeyboardFocus);
       document.addEventListener('visibilitychange', handleVisibilityFocus);
@@ -6153,7 +6179,7 @@
         getLayer: () => pedalLayer,
         cycleLayer: cyclePedalLayer,
         destroy: () => {
-          resetArrowRightState();
+          resetLongPressStates();
           pedalLayerButtons.forEach((btn) => {
             btn.removeEventListener('click', handleLayerBadgeClick);
           });
@@ -6166,7 +6192,7 @@
           document.removeEventListener('keydown', handleKeyDown, true);
           window.removeEventListener('keyup', handleKeyUp, true);
           document.removeEventListener('keyup', handleKeyUp, true);
-          window.removeEventListener('blur', resetArrowRightState);
+          window.removeEventListener('blur', resetLongPressStates);
           window.removeEventListener('focus', ensureKeyboardFocus);
           window.removeEventListener('pageshow', ensureKeyboardFocus);
           document.removeEventListener('visibilitychange', handleVisibilityFocus);
