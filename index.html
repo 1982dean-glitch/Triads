@@ -268,10 +268,10 @@
               </div>
 
               <div class="tool-group voicing-stepper" aria-label="Close Voicings 單步控制">
-                <button type="button" id="btn-voicing-prev" class="btn btn-step" aria-label="上一個把位">◀</button>
+                <button type="button" id="btn-voicing-prev" class="btn btn-step" aria-label="上一個把位" title="上一個把位（方向鍵 ←）">◀</button>
                 <span id="voicing-step-label" class="step-readout">—</span>
-                <button type="button" id="btn-voicing-next" class="btn btn-step" aria-label="下一個把位">▶</button>
-                <button type="button" id="btn-voicing-autoplay" class="btn btn-autoplay" aria-pressed="false">
+                <button type="button" id="btn-voicing-next" class="btn btn-step" aria-label="下一個把位" title="下一個把位（方向鍵 →）">▶</button>
+                <button type="button" id="btn-voicing-autoplay" class="btn btn-autoplay" aria-pressed="false" title="切換自動步進（快捷鍵 P）">
                   ▶ 自動步進
                 </button>
               </div>
@@ -547,8 +547,8 @@
 
             <div class="arch-slots arch-slots-compact">
               <div class="arch-slot">
-                <h3>1. 鍵盤與藍牙踏板快捷鍵</h3>
-                <p><code>Space</code> 開始／停止節拍器；<code>←</code> 四度進行、<code>→</code> 五度進行；<code>↑</code> / <code>↓</code> BPM ±1。</p>
+                <h3>1. 藍牙腳踏板與鍵盤控制模組</h3>
+                <p>透過 <code>inputModule.registerCustomInput('m-vave-chocolate-plus')</code> 註冊 3 組 Bank 快捷鍵，具備輸入框防呆、防捲動、防連發與即時 Toast 回饋。</p>
               </div>
               <div class="arch-slot">
                 <h3>2. CloudSyncAdapter（GitHub Secret Gist）</h3>
@@ -558,6 +558,115 @@
                 <h3>3. 本機永久儲存保護</h3>
                 <p>自動呼叫 <code>navigator.storage.persist()</code>，搭配主畫面獨立 PWA 豁免 iPadOS 7 天清除規則。</p>
               </div>
+            </div>
+          </article>
+
+          <article class="card card-full pedal-guide-card" aria-label="藍牙腳踏板快捷鍵對照表">
+            <div class="card-header">
+              <h2>藍牙腳踏板快捷鍵對照（M-VAVE Chocolate Plus）</h2>
+              <span class="badge badge-info">Bluetooth HID 鍵盤模式</span>
+            </div>
+
+            <p class="card-desc">
+              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，依下方 3 組 Bank（每組 4 顆踩釘）設定對應按鍵即可免手操作練琴；觸發時畫面會顯示即時 Toast 確認訊息，且於輸入框或計時器編輯彈窗內自動暫停監聽。
+            </p>
+
+            <div class="pedal-banks-grid">
+              <section class="pedal-bank" aria-label="Bank 1 快捷鍵">
+                <div class="pedal-bank-head">
+                  <span class="pedal-bank-tag">Bank 1</span>
+                  <h3>節拍器與把位步進</h3>
+                </div>
+                <ul class="pedal-key-list">
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 A</span>
+                    <kbd class="pedal-kbd">Space</kbd>
+                    <span class="pedal-key-desc">節拍器開始／停止</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 B</span>
+                    <kbd class="pedal-kbd">T</kbd>
+                    <span class="pedal-key-desc">TAP 連續踩踏測速</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 C</span>
+                    <kbd class="pedal-kbd">←</kbd>
+                    <span class="pedal-key-desc">Close Voicing 低把位上一步</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 D</span>
+                    <kbd class="pedal-kbd">→</kbd>
+                    <span class="pedal-key-desc">Close Voicing 高把位下一步</span>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="pedal-bank" aria-label="Bank 2 快捷鍵">
+                <div class="pedal-bank-head">
+                  <span class="pedal-bank-tag">Bank 2</span>
+                  <h3>主音與五度圈進行</h3>
+                </div>
+                <ul class="pedal-key-list">
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 A</span>
+                    <kbd class="pedal-kbd">Q</kbd>
+                    <span class="pedal-key-desc">五度圈逆時針 ↺（四度進行）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 B</span>
+                    <kbd class="pedal-kbd">W</kbd>
+                    <span class="pedal-key-desc">五度圈順時針 ↻（五度進行）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 C</span>
+                    <kbd class="pedal-kbd">A</kbd>
+                    <span class="pedal-key-desc">主音降半音（−1 半音）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 D</span>
+                    <kbd class="pedal-kbd">S</kbd>
+                    <span class="pedal-key-desc">主音升半音（+1 半音）</span>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="pedal-bank" aria-label="Bank 3 快捷鍵">
+                <div class="pedal-bank-head">
+                  <span class="pedal-bank-tag">Bank 3</span>
+                  <h3>弦組、轉位與顯示切換</h3>
+                </div>
+                <ul class="pedal-key-list">
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 A</span>
+                    <kbd class="pedal-kbd">1</kbd>
+                    <span class="pedal-key-desc">循環切換弦組（全部 → 1-2-3 … 4-5-6）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 B</span>
+                    <kbd class="pedal-kbd">2</kbd>
+                    <span class="pedal-key-desc">循環切換轉位（全部 → 原位 → 一轉 → 二轉）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 C</span>
+                    <kbd class="pedal-kbd">3</kbd>
+                    <span class="pedal-key-desc">循環切換和弦性質（Maj → Min → Dim → Aug）</span>
+                  </li>
+                  <li class="pedal-key-row">
+                    <span class="pedal-switch-badge">踩釘 D</span>
+                    <kbd class="pedal-kbd">F</kbd>
+                    <span class="pedal-key-desc">切換清爽放大模式（收合／展開側欄）</span>
+                  </li>
+                </ul>
+              </section>
+            </div>
+
+            <div class="pedal-extra-bar" aria-label="額外外接鍵盤輔助快捷鍵">
+              <span class="pedal-extra-title">外接鍵盤／進階自訂輔助鍵：</span>
+              <span class="pedal-extra-item"><kbd class="pedal-kbd pedal-kbd-sm">P</kbd> 自動步進播放</span>
+              <span class="pedal-extra-item"><kbd class="pedal-kbd pedal-kbd-sm">C</kbd> 五度圈自動換調</span>
+              <span class="pedal-extra-item"><kbd class="pedal-kbd pedal-kbd-sm">−</kbd> / <kbd class="pedal-kbd pedal-kbd-sm">=</kbd> BPM ±5</span>
+              <span class="pedal-extra-item"><kbd class="pedal-kbd pedal-kbd-sm">↑</kbd> / <kbd class="pedal-kbd pedal-kbd-sm">↓</kbd> BPM ±1</span>
+              <span class="pedal-extra-item"><kbd class="pedal-kbd pedal-kbd-sm">Esc</kbd> 關閉彈窗／還原側欄</span>
             </div>
           </article>
         </div>
@@ -581,10 +690,10 @@
         <div class="pop-chord-left">
           <div id="circle-stage" class="circle-stage" role="group" aria-label="互動式五度圈方向盤"></div>
           <div class="circle-step-actions">
-            <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step" title="四度進行（方向鍵 ←）">
+            <button type="button" id="btn-circle-ccw" class="btn btn-secondary btn-circle-step" title="四度進行（快捷鍵 Q）">
               ↺ 四度進行 (-5)
             </button>
-            <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step" title="五度進行（方向鍵 →）">
+            <button type="button" id="btn-circle-cw" class="btn btn-secondary btn-circle-step" title="五度進行（快捷鍵 W）">
               ↻ 五度進行 (+5)
             </button>
           </div>

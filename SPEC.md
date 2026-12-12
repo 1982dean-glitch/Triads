@@ -102,3 +102,19 @@
 2. **Crossing Board 跨弦行進（`Crossing ⇄`）**：
    * 採用「同把位垂直跨弦」邏輯，跨越全部四組相鄰弦組（`4-5-6 ↔ 3-4-5 ↔ 2-3-4 ↔ 1-2-3 弦`）。
    * 框選窄把位區間（例如 `0–4 格`、`5–9 格`、`9–13 格`，跨距 `≤ 7` 格）時，於該把位內取各弦組最貼近之轉位進行低弦→高弦→低弦垂直往返跨弦；全指板範圍時則逐把位區間垂直跨弦，且「全部把位」檢視僅高亮當前垂直把位群組，維持指板清晰不重疊。
+
+## 11. 實體鍵盤與藍牙腳踏板控制模組（M-VAVE Chocolate Plus）
+
+透過 `inputModule.registerCustomInput('m-vave-chocolate-plus', ...)` 註冊全域 `keydown` 控制模組，專為 **M-VAVE Chocolate Plus**（於 CubeSuite 設為藍牙鍵盤自訂模式 / Bluetooth HID）及外接實體鍵盤打造免手操作練琴體驗：
+
+1. **防呆與優先權規則**：
+   * **輸入框保護**：當 `event.target` 為 `<input>`、`<textarea>`、`<select>`、`[contenteditable="true"]`、IME 組字中（`event.isComposing`），或按住 `Ctrl` / `Meta` / `Alt` 組合鍵時，一律略過快捷鍵攔截。
+   * **彈窗優先權**：`Escape` 依序關閉 `#timer-modal` → 浮動面板（`#root-popover`／聚合彈窗）→ 退出清爽放大模式（`focusMode`）；當 `#timer-modal` 開啟中時，暫停所有練琴快捷鍵。
+   * **防捲動與防連發**：`Space` 與方向鍵一律呼叫 `event.preventDefault()` 防止 iPad 畫面捲動；所有開關、步進、測速與循環類按鍵皆忽略 `event.repeat`，避免長踩踏板閃爍。
+   * **即時視覺回饋**：每次觸發皆呼叫 `showToast(...)` 顯示簡短確認訊息，便於練琴時免低頭確認指令生效。
+2. **3 組 Bank × 4 顆踩釘對應表**（並於「設定 / 備份」分頁提供唯讀對照卡片）：
+   * **Bank 1（節拍器與把位步進）**：`Space`（節拍器開始／停止）、`T`（TAP 測速）、`ArrowLeft`（Close Voicing 低把位上一步）、`ArrowRight`（Close Voicing 高把位下一步）。
+   * **Bank 2（主音與五度圈進行）**：`Q`（五度圈逆時針 ↺／四度進行）、`W`（五度圈順時針 ↻／五度進行）、`A`（主音降半音）、`S`（主音升半音）。
+   * **Bank 3（弦組、轉位、和弦性質與顯示）**：`1`（循環切換弦組 `all → 1-2-3 → 2-3-4 → 3-4-5 → 4-5-6`）、`2`（循環切換轉位 `all → root → first → second`）、`3`（循環切換三和弦性質 `major → minor → diminished → augmented`）、`F`（切換清爽放大模式並收合浮動面板）。
+3. **額外輔助快捷鍵**：
+   * `P`（切換 Close Voicing 自動步進播放）、`C`（切換五度圈自動換調）、`-` / `=`（節拍器 BPM `−5` / `+5`）、`ArrowUp` / `ArrowDown`（節拍器 BPM `+1` / `−1`）。

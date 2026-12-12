@@ -5682,75 +5682,222 @@
       });
     });
 
-    const isEditableElement = (target) => {
-      if (!target || !(target instanceof Element)) return false;
-      const tag = target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-      return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
-    };
+    // 註冊 M-VAVE Chocolate Plus（藍牙 HID 鍵盤模式）與實體鍵盤快捷鍵控制模組
+    inputModule.registerCustomInput('m-vave-chocolate-plus', ({ dispatchAction, getState }) => {
+      const STRING_SET_CYCLE = ['all', '1-2-3', '2-3-4', '3-4-5', '4-5-6'];
+      const INVERSION_CYCLE = ['all', 'root', 'first', 'second'];
+      const TRIAD_TYPE_CYCLE = ['major', 'minor', 'diminished', 'augmented'];
 
-    window.addEventListener(
-      'keydown',
-      (e) => {
+      const isEditableElement = (target) => {
+        if (!target || !(target instanceof Element)) return false;
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
+      };
+
+      const closeLegacyRootPopoverIfAny = () => {
+        const legacyPop = document.getElementById('root-popover');
+        if (legacyPop && !legacyPop.hidden) {
+          legacyPop.hidden = true;
+          return true;
+        }
+        return false;
+      };
+
+      const getCurrentRootName = () => {
+        const s = getState();
+        return MusicTheory.buildTriad(s.chord.rootPc, s.chord.triadType, s.display.accidentalPref)
+          .rootName;
+      };
+
+      const formatVoicingStepToast = (delta) => {
+        const ctx = getPracticeContext(getState());
+        if (!ctx.activeVoicing || ctx.sequence.length === 0) {
+          return '踏板把位：目前條件無完整把位';
+        }
+        const dirText = delta < 0 ? '◀ 低把位' : '▶ 高把位';
+        const fretsText = ctx.activeVoicing.notes.map((n) => n.fret).join('-');
+        return `把位 ${dirText}：${ctx.safeStep + 1}/${ctx.sequence.length} · ${ctx.activeVoicing.inversion.nameZh} (${ctx.activeVoicing.stringSetId}弦 · ${fretsText}格)`;
+      };
+
+      const handleKeyDown = (e) => {
+        // 1. Escape 鍵最高優先權：關閉計時器彈窗 → 浮動面板 → 退出清爽放大模式
         if (e.key === 'Escape') {
           if (elTimerModal && !elTimerModal.hidden) {
             closeTimerModal();
+          } else if (closeLegacyRootPopoverIfAny()) {
+            // 已關閉舊版根音浮層
           } else if (activePopoverName) {
             closePopover();
-          } else if (StateStore.getState().display.focusMode) {
-            inputModule.dispatchAction('TOGGLE_FOCUS_MODE', false);
+          } else if (getState().display.focusMode) {
+            dispatchAction('TOGGLE_FOCUS_MODE', false);
+            showToast('清爽放大模式：關閉');
           }
           return;
         }
 
-        // 空白鍵快捷控制節拍器開始／停止（全頁可用；輸入欄位、計時器彈窗或組合鍵時不攔截）
-        const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
-        if (isSpaceKey) {
-          if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (isEditableElement(e.target)) return;
-          if (elTimerModal && !elTimerModal.hidden) return;
+        // 2. 防呆保護：組字中、系統組合鍵、輸入表單、或計時器編輯彈窗開啟時，一律暫停練琴快捷鍵
+        if (e.isComposing) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (isEditableElement(e.target)) return;
+        if (elTimerModal && !elTimerModal.hidden) return;
 
+        const keyLower = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+        const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+
+        // === Bank 1：節奏、節拍器與 Close Voicing 把位步進 ===
+        if (isSpaceKey) {
           e.preventDefault();
           e.stopPropagation();
           if (e.repeat) return;
-          handleToggleMetronome();
+          const playing = MetronomeEngine.toggle();
+          updateMetronomePlayUi(playing);
+          showToast(playing ? '節拍器：開始' : '節拍器：停止');
           return;
         }
 
-        // 方向鍵快捷控制（僅在「指板練習」分頁生效，且不攔截輸入欄位、彈窗與組合鍵）
-        if (
-          e.key === 'ArrowLeft' ||
-          e.key === 'ArrowRight' ||
-          e.key === 'ArrowUp' ||
-          e.key === 'ArrowDown'
-        ) {
-          if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (isEditableElement(e.target)) return;
-          if (elTimerModal && !elTimerModal.hidden) return;
-          if (StateStore.getState().ui.activeTab !== 'view-fretboard') return;
+        if (keyLower === 't') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const detected = MetronomeEngine.tapTempo();
+          if (detected !== null) {
+            dispatchAction('SET_METRO_BPM', detected);
+            showToast(`TAP 測速：${detected} BPM`);
+          } else {
+            showToast('TAP 測速：請再踩一次計算 BPM');
+          }
+          return;
+        }
 
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
           e.stopPropagation();
-
-          if (e.key === 'ArrowLeft') {
-            if (e.repeat) return;
-            selectedCellKey = null;
-            resetCircleAutoProgress(MetronomeEngine.isPlaying());
-            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
-          } else if (e.key === 'ArrowRight') {
-            if (e.repeat) return;
-            selectedCellKey = null;
-            resetCircleAutoProgress(MetronomeEngine.isPlaying());
-            inputModule.dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
-          } else if (e.key === 'ArrowUp') {
-            inputModule.dispatchAction('NUDGE_METRO_BPM', 1);
-          } else if (e.key === 'ArrowDown') {
-            inputModule.dispatchAction('NUDGE_METRO_BPM', -1);
-          }
+          if (e.repeat) return;
+          const delta = e.key === 'ArrowLeft' ? -1 : 1;
+          stepVoicing(delta);
+          showToast(formatVoicingStepToast(delta));
+          return;
         }
-      },
-      true
-    );
+
+        // === Bank 2：主音切換與五度圈進行 ===
+        if (keyLower === 'q' || keyLower === 'w') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const step = keyLower === 'q' ? -1 : 1;
+          selectedCellKey = null;
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
+          showToast(
+            step < 0
+              ? `五度圈 ↺：主音 ${getCurrentRootName()}`
+              : `五度圈 ↻：主音 ${getCurrentRootName()}`
+          );
+          return;
+        }
+
+        if (keyLower === 'a' || keyLower === 's') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const delta = keyLower === 'a' ? -1 : 1;
+          selectedCellKey = null;
+          dispatchAction('STEP_ROOT_SEMITONE', delta);
+          showToast(
+            delta < 0
+              ? `主音降半音：${getCurrentRootName()}`
+              : `主音升半音：${getCurrentRootName()}`
+          );
+          return;
+        }
+
+        // === Bank 3：弦組、轉位、和弦性質與清爽放大模式 ===
+        if (e.key === '1') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const curSet = getState().filters.stringSet;
+          const curIdx = STRING_SET_CYCLE.indexOf(curSet);
+          const nextSet = STRING_SET_CYCLE[(curIdx + 1) % STRING_SET_CYCLE.length];
+          selectedCellKey = null;
+          dispatchAction('SET_STRING_SET', nextSet);
+          const label = nextSet === 'all' ? '全部弦' : MusicTheory.STRING_SETS[nextSet].label;
+          showToast(`弦組：${label}`);
+          return;
+        }
+
+        if (e.key === '2') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const curInv = getState().filters.inversion;
+          const curIdx = INVERSION_CYCLE.indexOf(curInv);
+          const nextInv = INVERSION_CYCLE[(curIdx + 1) % INVERSION_CYCLE.length];
+          selectedCellKey = null;
+          dispatchAction('SET_INVERSION', nextInv);
+          const label = nextInv === 'all' ? '全部轉位' : MusicTheory.INVERSIONS[nextInv].fullLabel;
+          showToast(`轉位：${label}`);
+          return;
+        }
+
+        if (e.key === '3') {
+          if (e.repeat) return;
+          e.preventDefault();
+          const curType = getState().chord.triadType;
+          const curIdx = TRIAD_TYPE_CYCLE.indexOf(curType);
+          const nextType = TRIAD_TYPE_CYCLE[(curIdx + 1) % TRIAD_TYPE_CYCLE.length];
+          selectedCellKey = null;
+          dispatchAction('SET_TRIAD_TYPE', nextType);
+          const meta = MusicTheory.TRIAD_TYPES[nextType];
+          showToast(`和弦性質：${meta.nameEn} (${meta.nameZh})`);
+          return;
+        }
+
+        if (keyLower === 'f') {
+          if (e.repeat) return;
+          e.preventDefault();
+          closeLegacyRootPopoverIfAny();
+          closePopover();
+          dispatchAction('TOGGLE_FOCUS_MODE');
+          const enabled = Boolean(getState().display.focusMode);
+          showToast(`清爽放大模式：${enabled ? '開啟' : '關閉'}`);
+          return;
+        }
+
+        // === 額外輔助快捷鍵（外接鍵盤／進階自訂） ===
+        if (keyLower === 'p') {
+          if (e.repeat) return;
+          e.preventDefault();
+          toggleAutoplay();
+          return;
+        }
+
+        if (keyLower === 'c') {
+          if (e.repeat) return;
+          e.preventDefault();
+          toggleCircleAutoCycle();
+          return;
+        }
+
+        if (e.key === '-' || e.key === '_' || e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          const delta = e.key === '-' || e.key === '_' ? -5 : 5;
+          dispatchAction('NUDGE_METRO_BPM', delta);
+          showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
+          return;
+        }
+
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = e.key === 'ArrowUp' ? 1 : -1;
+          dispatchAction('NUDGE_METRO_BPM', delta);
+          showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
+        }
+      };
+
+      window.addEventListener('keydown', handleKeyDown, true);
+
+      return {
+        destroy: () => window.removeEventListener('keydown', handleKeyDown, true)
+      };
+    });
 
     elBtnCircleCcw?.addEventListener('click', () => {
       selectedCellKey = null;
