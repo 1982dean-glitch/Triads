@@ -5751,13 +5751,43 @@
       };
 
       const executeShortcutCommand = ({ key, code, keyCode, repeat, rawEvent }) => {
-        const keyLower = typeof key === 'string' ? key.toLowerCase() : '';
+        // 正規化不斷行空白 (\u00A0)、全形空白 (\u3000)、全形英數與標準注音鍵位（避免 Gboard／注音模式擋下按鍵）
+        const ZHUYIN_TO_ASCII = {
+          'ㄆ': 'q',
+          'ㄊ': 'w',
+          'ㄇ': 'a',
+          'ㄋ': 's',
+          'ㄔ': 't',
+          'ㄑ': 'f',
+          'ㄣ': 'p',
+          'ㄏ': 'c',
+          'ㄅ': '1',
+          'ㄉ': '2',
+          'ˇ': '3'
+        };
+        let normKey = typeof key === 'string' ? key : '';
+        if (normKey === '\u00a0' || normKey === '\u3000') {
+          normKey = ' ';
+        } else if (normKey.length === 1) {
+          const cp = normKey.charCodeAt(0);
+          if (cp >= 0xff01 && cp <= 0xff5e) {
+            normKey = String.fromCharCode(cp - 0xfee0);
+          } else if (ZHUYIN_TO_ASCII[normKey]) {
+            normKey = ZHUYIN_TO_ASCII[normKey];
+          }
+        }
+
+        const keyLower = normKey.toLowerCase();
         const safeCode = typeof code === 'string' ? code : '';
         const safeKeyCode = Number(keyCode) || 0;
 
         // 放寬 iPadOS / 藍牙 HID 鍵盤事件相容判斷（同步支援 e.code、e.key、UIKeyInput* 與 legacy keyCode）
         const isSpaceKey =
-          safeCode === 'Space' || key === ' ' || key === 'Spacebar' || safeKeyCode === 32;
+          safeCode === 'Space' ||
+          normKey === ' ' ||
+          normKey === 'Spacebar' ||
+          safeKeyCode === 32 ||
+          safeKeyCode === 160;
         const isArrowLeft =
           key === 'ArrowLeft' ||
           key === 'Left' ||
@@ -5855,7 +5885,7 @@
         }
 
         // === Bank 3：弦組、轉位、和弦性質與清爽放大模式 ===
-        if (key === '1' || safeCode === 'Digit1' || safeCode === 'Numpad1') {
+        if (normKey === '1' || safeCode === 'Digit1' || safeCode === 'Numpad1') {
           preventIfPossible();
           if (repeat) return true;
           const curSet = getState().filters.stringSet;
@@ -5868,7 +5898,7 @@
           return true;
         }
 
-        if (key === '2' || safeCode === 'Digit2' || safeCode === 'Numpad2') {
+        if (normKey === '2' || safeCode === 'Digit2' || safeCode === 'Numpad2') {
           preventIfPossible();
           if (repeat) return true;
           const curInv = getState().filters.inversion;
@@ -5881,7 +5911,7 @@
           return true;
         }
 
-        if (key === '3' || safeCode === 'Digit3' || safeCode === 'Numpad3') {
+        if (normKey === '3' || safeCode === 'Digit3' || safeCode === 'Numpad3') {
           preventIfPossible();
           if (repeat) return true;
           const curType = getState().chord.triadType;
