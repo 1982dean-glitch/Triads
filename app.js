@@ -5685,8 +5685,6 @@
     // 註冊 M-VAVE Chocolate Plus（藍牙 HID 鍵盤模式）與實體鍵盤快捷鍵控制模組
     inputModule.registerCustomInput('m-vave-chocolate-plus', ({ dispatchAction, getState }) => {
       const STRING_SET_CYCLE = ['all', '1-2-3', '2-3-4', '3-4-5', '4-5-6'];
-      const INVERSION_CYCLE = ['all', 'root', 'first', 'second'];
-      const TRIAD_TYPE_CYCLE = ['major', 'minor', 'diminished', 'augmented'];
 
       const pedalSinkInputs = Array.from(document.querySelectorAll('.pedal-capture-input'));
 
@@ -5740,30 +5738,12 @@
           .rootName;
       };
 
-      const formatVoicingStepToast = (delta) => {
-        const ctx = getPracticeContext(getState());
-        if (!ctx.activeVoicing || ctx.sequence.length === 0) {
-          return '踏板把位：目前條件無完整把位';
-        }
-        const dirText = delta < 0 ? '◀ 低把位' : '▶ 高把位';
-        const fretsText = ctx.activeVoicing.notes.map((n) => n.fret).join('-');
-        return `把位 ${dirText}：${ctx.safeStep + 1}/${ctx.sequence.length} · ${ctx.activeVoicing.inversion.nameZh} (${ctx.activeVoicing.stringSetId}弦 · ${fretsText}格)`;
-      };
-
       const executeShortcutCommand = ({ key, code, keyCode, repeat, rawEvent }) => {
         // 正規化不斷行空白 (\u00A0)、全形空白 (\u3000)、全形英數與標準注音鍵位（避免 Gboard／注音模式擋下按鍵）
         const ZHUYIN_TO_ASCII = {
-          'ㄆ': 'q',
-          'ㄊ': 'w',
-          'ㄇ': 'a',
-          'ㄋ': 's',
           'ㄔ': 't',
-          'ㄑ': 'f',
           'ㄣ': 'p',
-          'ㄏ': 'c',
-          'ㄅ': '1',
-          'ㄉ': '2',
-          'ˇ': '3'
+          'ㄏ': 'c'
         };
         let normKey = typeof key === 'string' ? key : '';
         if (normKey === '\u00a0' || normKey === '\u3000') {
@@ -5822,7 +5802,8 @@
           }
         };
 
-        // === Bank 1：節奏、節拍器與 Close Voicing 把位步進 ===
+        // === Bank 1（保留原 CubeSuite 鍵位，免重新設定踏板） ===
+        // 踩釘 A（Space）：節拍器開始／停止
         if (isSpaceKey) {
           preventIfPossible(true);
           if (repeat) return true;
@@ -5832,61 +5813,31 @@
           return true;
         }
 
+        // 踩釘 B（T）：五度圈逆時針 ↺（四度進行）
         if (keyLower === 't' || safeCode === 'KeyT') {
           preventIfPossible();
           if (repeat) return true;
-          const detected = MetronomeEngine.tapTempo();
-          if (detected !== null) {
-            dispatchAction('SET_METRO_BPM', detected);
-            showToast(`TAP 測速：${detected} BPM`);
-          } else {
-            showToast('TAP 測速：請再踩一次計算 BPM');
-          }
-          return true;
-        }
-
-        if (isArrowLeft || isArrowRight) {
-          preventIfPossible(true);
-          if (repeat) return true;
-          const delta = isArrowLeft ? -1 : 1;
-          stepVoicing(delta);
-          showToast(formatVoicingStepToast(delta));
-          return true;
-        }
-
-        // === Bank 2：主音切換與五度圈進行 ===
-        if (keyLower === 'q' || safeCode === 'KeyQ' || keyLower === 'w' || safeCode === 'KeyW') {
-          preventIfPossible();
-          if (repeat) return true;
-          const step = keyLower === 'q' || safeCode === 'KeyQ' ? -1 : 1;
           selectedCellKey = null;
           resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
-          showToast(
-            step < 0
-              ? `五度圈 ↺：主音 ${getCurrentRootName()}`
-              : `五度圈 ↻：主音 ${getCurrentRootName()}`
-          );
+          dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
+          showToast(`五度圈 ↺：主音 ${getCurrentRootName()}`);
           return true;
         }
 
-        if (keyLower === 'a' || safeCode === 'KeyA' || keyLower === 's' || safeCode === 'KeyS') {
-          preventIfPossible();
+        // 踩釘 C（←）：五度圈順時針 ↻（五度進行）
+        if (isArrowLeft) {
+          preventIfPossible(true);
           if (repeat) return true;
-          const delta = keyLower === 'a' || safeCode === 'KeyA' ? -1 : 1;
           selectedCellKey = null;
-          dispatchAction('STEP_ROOT_SEMITONE', delta);
-          showToast(
-            delta < 0
-              ? `主音降半音：${getCurrentRootName()}`
-              : `主音升半音：${getCurrentRootName()}`
-          );
+          resetCircleAutoProgress(MetronomeEngine.isPlaying());
+          dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
+          showToast(`五度圈 ↻：主音 ${getCurrentRootName()}`);
           return true;
         }
 
-        // === Bank 3：弦組、轉位、和弦性質與清爽放大模式 ===
-        if (normKey === '1' || safeCode === 'Digit1' || safeCode === 'Numpad1') {
-          preventIfPossible();
+        // 踩釘 D（→）：循環切換弦組（all → 1-2-3 → 2-3-4 → 3-4-5 → 4-5-6 → all）
+        if (isArrowRight) {
+          preventIfPossible(true);
           if (repeat) return true;
           const curSet = getState().filters.stringSet;
           const curIdx = STRING_SET_CYCLE.indexOf(curSet);
@@ -5898,44 +5849,9 @@
           return true;
         }
 
-        if (normKey === '2' || safeCode === 'Digit2' || safeCode === 'Numpad2') {
-          preventIfPossible();
-          if (repeat) return true;
-          const curInv = getState().filters.inversion;
-          const curIdx = INVERSION_CYCLE.indexOf(curInv);
-          const nextInv = INVERSION_CYCLE[(curIdx + 1) % INVERSION_CYCLE.length];
-          selectedCellKey = null;
-          dispatchAction('SET_INVERSION', nextInv);
-          const label = nextInv === 'all' ? '全部轉位' : MusicTheory.INVERSIONS[nextInv].fullLabel;
-          showToast(`轉位：${label}`);
-          return true;
-        }
+        // === Bank 2 與 Bank 3 已清空保留 ===
 
-        if (normKey === '3' || safeCode === 'Digit3' || safeCode === 'Numpad3') {
-          preventIfPossible();
-          if (repeat) return true;
-          const curType = getState().chord.triadType;
-          const curIdx = TRIAD_TYPE_CYCLE.indexOf(curType);
-          const nextType = TRIAD_TYPE_CYCLE[(curIdx + 1) % TRIAD_TYPE_CYCLE.length];
-          selectedCellKey = null;
-          dispatchAction('SET_TRIAD_TYPE', nextType);
-          const meta = MusicTheory.TRIAD_TYPES[nextType];
-          showToast(`和弦性質：${meta.nameEn} (${meta.nameZh})`);
-          return true;
-        }
-
-        if (keyLower === 'f' || safeCode === 'KeyF') {
-          preventIfPossible();
-          if (repeat) return true;
-          closeLegacyRootPopoverIfAny();
-          closePopover();
-          dispatchAction('TOGGLE_FOCUS_MODE');
-          const enabled = Boolean(getState().display.focusMode);
-          showToast(`清爽放大模式：${enabled ? '開啟' : '關閉'}`);
-          return true;
-        }
-
-        // === 額外輔助快捷鍵（外接鍵盤／進階自訂） ===
+        // === 額外輔助快捷鍵（外接鍵盤） ===
         if (keyLower === 'p' || safeCode === 'KeyP') {
           preventIfPossible();
           if (repeat) return true;
@@ -5951,18 +5867,21 @@
         }
 
         if (
-          key === '-' ||
-          key === '_' ||
+          normKey === '-' ||
+          normKey === '_' ||
           safeCode === 'Minus' ||
           safeCode === 'NumpadSubtract' ||
-          key === '=' ||
-          key === '+' ||
+          normKey === '=' ||
+          normKey === '+' ||
           safeCode === 'Equal' ||
           safeCode === 'NumpadAdd'
         ) {
           preventIfPossible();
           const isDec =
-            key === '-' || key === '_' || safeCode === 'Minus' || safeCode === 'NumpadSubtract';
+            normKey === '-' ||
+            normKey === '_' ||
+            safeCode === 'Minus' ||
+            safeCode === 'NumpadSubtract';
           dispatchAction('NUDGE_METRO_BPM', isDec ? -5 : 5);
           showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
           return true;
