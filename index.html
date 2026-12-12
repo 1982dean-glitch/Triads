@@ -331,16 +331,17 @@
 
               <!-- 右下角統一懸浮膠囊（展開／收合兩態原地切換） -->
               <div class="floating-dock stage-footer-right">
-                <button
-                  type="button"
-                  id="btn-pedal-focus"
-                  class="btn dock-btn btn-pedal-focus-toggle"
-                  aria-pressed="false"
-                  title="iPad 獨立 PWA 專用：鎖定藍牙腳踏板鍵盤訊號接收"
+                <input
+                  type="text"
+                  id="pedal-key-sink"
+                  class="pedal-capture-input"
+                  placeholder="🦶 點此接踏板"
+                  aria-label="點擊此欄位以接收藍牙腳踏板訊號"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
                 >
-                  <span aria-hidden="true">🦶</span>
-                  <span id="btn-pedal-focus-text">踏板接收</span>
-                </button>
                 <button
                   type="button"
                   id="btn-large-tones"
@@ -574,17 +575,25 @@
           <article class="card card-full pedal-guide-card" aria-label="藍牙腳踏板快捷鍵對照表">
             <div class="card-header">
               <h2>藍牙腳踏板快捷鍵對照（M-VAVE Chocolate Plus）</h2>
-              <span class="badge badge-info">Bluetooth HID · v28</span>
+              <span class="badge badge-info">Bluetooth HID · v29</span>
             </div>
 
             <p class="card-desc">
-              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，依下方 3 組 Bank（每組 4 顆踩釘）設定對應按鍵即可免手操作練琴。<strong>iPad 主畫面獨立 PWA 使用前，請先點一下指板右下角「🦶 踏板接收」（或下方按鈕）以啟動 WebKit 藍牙鍵盤接收通道</strong>。
+              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，依下方 3 組 Bank（每組 4 顆踩釘）設定對應按鍵即可免手操作練琴。<strong>iPad 主畫面獨立 PWA 使用時，直接點一下指板右下角「🦶 點此接踏板」或下方測試欄即可接收藍牙踏板訊號</strong>。
             </p>
 
             <div class="pedal-guide-actions">
-              <button type="button" id="btn-pedal-focus-settings" class="btn btn-primary">
-                🦶 啟動／測試腳踏板接收（鎖定焦點）
-              </button>
+              <input
+                type="text"
+                id="pedal-key-sink-settings"
+                class="pedal-capture-input pedal-capture-input-wide"
+                placeholder="🦶 點此欄位後直接踩踏板測試（接收成功會變綠並跳通知）"
+                aria-label="藍牙腳踏板測試接收欄位"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+              >
             </div>
 
             <div class="pedal-banks-grid">
@@ -959,18 +968,6 @@
       </form>
     </div>
   </div>
-
-  <!-- iPadOS 獨立 PWA 藍牙鍵盤／腳踏板隱藏焦點接收器（無 inputmode="none" 以維持 WebKit 硬體鍵盤通道） -->
-  <textarea
-    id="pedal-key-sink"
-    class="pedal-key-sink"
-    aria-hidden="true"
-    tabindex="-1"
-    autocomplete="off"
-    autocorrect="off"
-    autocapitalize="off"
-    spellcheck="false"
-  ></textarea>
 
   <!-- 浮動通知提示 -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

@@ -5688,54 +5688,33 @@
       const INVERSION_CYCLE = ['all', 'root', 'first', 'second'];
       const TRIAD_TYPE_CYCLE = ['major', 'minor', 'diminished', 'augmented'];
 
-      const elPedalSink = document.getElementById('pedal-key-sink');
-      const elBtnPedalFocus = document.getElementById('btn-pedal-focus');
-      const elBtnPedalFocusText = document.getElementById('btn-pedal-focus-text');
-      const elBtnPedalFocusSettings = document.getElementById('btn-pedal-focus-settings');
+      const pedalSinkInputs = Array.from(document.querySelectorAll('.pedal-capture-input'));
 
       let lastHandledEvent = null;
       let lastKeydownHandledAt = 0;
-      let pedalCaptureEnabled = false;
 
       const isEditableElement = (target) => {
         if (!target || !(target instanceof Element)) return false;
-        if (target.id === 'pedal-key-sink') return false;
+        if (target.classList.contains('pedal-capture-input')) return false;
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
       };
 
-      const updatePedalFocusUi = () => {
-        if (elBtnPedalFocus) {
-          elBtnPedalFocus.classList.toggle('is-active', pedalCaptureEnabled);
-          elBtnPedalFocus.setAttribute('aria-pressed', String(pedalCaptureEnabled));
-        }
-        if (elBtnPedalFocusText) {
-          elBtnPedalFocusText.textContent = pedalCaptureEnabled ? '踏板待命中' : '踏板接收';
-        }
-        if (elBtnPedalFocusSettings) {
-          elBtnPedalFocusSettings.textContent = pedalCaptureEnabled
-            ? '✅ 腳踏板接收已鎖定（可直接踩踏板測試，點此關閉）'
-            : '🦶 啟動／測試腳踏板接收（鎖定焦點）';
-        }
-      };
-
-      const focusPedalSink = () => {
-        if (!pedalCaptureEnabled || !elPedalSink) return;
-        if (elTimerModal && !elTimerModal.hidden) return;
-        if (isEditableElement(document.activeElement)) return;
-        try {
-          elPedalSink.focus({ preventScroll: true });
-        } catch (_err) {
-          elPedalSink.focus();
-        }
+      const clearAllPedalSinks = () => {
+        pedalSinkInputs.forEach((input) => {
+          if (input.value) input.value = '';
+        });
       };
 
       const ensureKeyboardFocus = () => {
         if (elTimerModal && !elTimerModal.hidden) return;
         if (isEditableElement(document.activeElement)) return;
-        if (pedalCaptureEnabled && elPedalSink) {
-          focusPedalSink();
+        if (
+          document.activeElement &&
+          document.activeElement.classList &&
+          document.activeElement.classList.contains('pedal-capture-input')
+        ) {
           return;
         }
         if (!document.body || typeof document.body.focus !== 'function') return;
@@ -5743,21 +5722,6 @@
           document.body.focus({ preventScroll: true });
         } catch (_err) {
           document.body.focus();
-        }
-      };
-
-      const togglePedalCapture = (forceState) => {
-        const next = typeof forceState === 'boolean' ? forceState : !pedalCaptureEnabled;
-        pedalCaptureEnabled = next;
-        updatePedalFocusUi();
-        if (pedalCaptureEnabled) {
-          focusPedalSink();
-          showToast('已鎖定腳踏板訊號接收，請直接踩踏板測試');
-        } else {
-          if (document.activeElement === elPedalSink) {
-            elPedalSink.blur();
-          }
-          showToast('已關閉腳踏板焦點鎖定');
         }
       };
 
@@ -6029,7 +5993,7 @@
 
         if (matched) {
           lastKeydownHandledAt = performance.now();
-          if (elPedalSink) elPedalSink.value = '';
+          clearAllPedalSinks();
           return;
         }
 
@@ -6039,11 +6003,12 @@
         }
       };
 
-      // iPadOS 隱藏接收器 input 備援：若 WebKit 未觸發標準 keydown 或送出 Unidentified，直接讀取輸入字元
+      // iPadOS 實體可見接收欄 input 備援：若 WebKit 未觸發標準 keydown 或送出 Unidentified，直接讀取輸入字元
       const handlePedalSinkInput = (e) => {
-        if (!elPedalSink) return;
-        const rawText = typeof e.data === 'string' && e.data.length > 0 ? e.data : elPedalSink.value;
-        elPedalSink.value = '';
+        const inputEl = e.currentTarget;
+        if (!inputEl) return;
+        const rawText = typeof e.data === 'string' && e.data.length > 0 ? e.data : inputEl.value;
+        inputEl.value = '';
         if (!rawText) return;
         if (performance.now() - lastKeydownHandledAt < 80) return;
 
@@ -6060,15 +6025,27 @@
         }
       };
 
-      // 腳踏板接收鎖定期間，點擊非輸入區後自動把焦點還給隱藏接收器，避免點了按鈕後失效
-      const handleMaintainPedalFocus = (e) => {
-        if (!pedalCaptureEnabled) return;
-        const target = e.target;
-        if (isEditableElement(target)) return;
-        if (target instanceof Element && target.closest('#btn-pedal-focus, #btn-pedal-focus-settings')) {
-          return;
+      const handlePedalSinkFocus = (e) => {
+        const inputEl = e.currentTarget;
+        if (!inputEl) return;
+        inputEl.value = '';
+        if (!inputEl.dataset.defaultPlaceholder) {
+          inputEl.dataset.defaultPlaceholder = inputEl.placeholder;
         }
-        setTimeout(focusPedalSink, 0);
+        inputEl.placeholder =
+          inputEl.id === 'pedal-key-sink-settings'
+            ? '✅ 踏板接收中（請直接踩踏板測試）'
+            : '✅ 踏板接收中';
+        showToast('已進入踏板接收狀態，請直接踩踏板');
+      };
+
+      const handlePedalSinkBlur = (e) => {
+        const inputEl = e.currentTarget;
+        if (!inputEl) return;
+        inputEl.value = '';
+        if (inputEl.dataset.defaultPlaceholder) {
+          inputEl.placeholder = inputEl.dataset.defaultPlaceholder;
+        }
       };
 
       const handleVisibilityFocus = () => {
@@ -6077,28 +6054,29 @@
         }
       };
 
-      elBtnPedalFocus?.addEventListener('click', () => togglePedalCapture());
-      elBtnPedalFocusSettings?.addEventListener('click', () => togglePedalCapture());
-      elPedalSink?.addEventListener('input', handlePedalSinkInput);
+      pedalSinkInputs.forEach((inputEl) => {
+        inputEl.addEventListener('input', handlePedalSinkInput);
+        inputEl.addEventListener('focus', handlePedalSinkFocus);
+        inputEl.addEventListener('blur', handlePedalSinkBlur);
+      });
 
       // 同時於 window 與 document 的 capture 階段監聽，避免被 iPadOS 獨立 PWA 預設行為吞掉
       window.addEventListener('keydown', handleKeyDown, true);
       document.addEventListener('keydown', handleKeyDown, true);
-      document.addEventListener('click', handleMaintainPedalFocus, false);
       window.addEventListener('focus', ensureKeyboardFocus);
       window.addEventListener('pageshow', ensureKeyboardFocus);
       document.addEventListener('visibilitychange', handleVisibilityFocus);
 
-      updatePedalFocusUi();
-
       return {
         ensureFocus: ensureKeyboardFocus,
-        togglePedalCapture,
         destroy: () => {
-          elPedalSink?.removeEventListener('input', handlePedalSinkInput);
+          pedalSinkInputs.forEach((inputEl) => {
+            inputEl.removeEventListener('input', handlePedalSinkInput);
+            inputEl.removeEventListener('focus', handlePedalSinkFocus);
+            inputEl.removeEventListener('blur', handlePedalSinkBlur);
+          });
           window.removeEventListener('keydown', handleKeyDown, true);
           document.removeEventListener('keydown', handleKeyDown, true);
-          document.removeEventListener('click', handleMaintainPedalFocus, false);
           window.removeEventListener('focus', ensureKeyboardFocus);
           window.removeEventListener('pageshow', ensureKeyboardFocus);
           document.removeEventListener('visibilitychange', handleVisibilityFocus);
