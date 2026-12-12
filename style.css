@@ -3514,6 +3514,43 @@ body.has-bottom-drawer .stage-main .tone-hero-note {
 }
 
 /* ---------- 藍牙腳踏板快捷鍵對照卡片（M-VAVE Chocolate Plus） ---------- */
+.btn-pedal-layer-badge {
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  gap: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background-color: var(--accent-soft);
+  color: #bae6fd;
+}
+
+.btn-pedal-layer-badge.is-layer-2 {
+  background-color: var(--voicing-soft);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #ddd6fe;
+}
+
+.btn-pedal-layer-badge.is-layer-3 {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.pedal-bank-tag-l2 {
+  background-color: var(--voicing-soft);
+  border-color: rgba(167, 139, 250, 0.5);
+  color: #ddd6fe;
+}
+
+.pedal-bank-tag-l3 {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
 .pedal-capture-input {
   width: 148px;
   min-height: var(--touch-min);

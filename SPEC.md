@@ -112,12 +112,13 @@
    * **彈窗優先權**：`Escape` 依序關閉 `#timer-modal` → 浮動面板（`#root-popover`／聚合彈窗）→ 退出清爽放大模式（`focusMode`）；當 `#timer-modal` 開啟中時，暫停所有練琴快捷鍵。
    * **防捲動與防連發**：`Space` 與方向鍵一律呼叫 `event.preventDefault()` 防止 iPad 畫面捲動；所有開關、步進、測速與循環類按鍵皆忽略 `event.repeat`，避免長踩踏板閃爍。
    * **即時視覺回饋**：每次觸發皆呼叫 `showToast(...)` 顯示簡短確認訊息，便於練琴時免低頭確認指令生效。
-2. **踩釘對應表**（並於「設定 / 備份」分頁提供唯讀對照卡片）：
-   * **Bank 1（核心練琴控制，免進 CubeSuite 重設）**：
-     * 踩釘 A `Space`：節拍器開始／停止
-     * 踩釘 B `T`：五度圈逆時針 ↺（四度進行）
-     * 踩釘 C `ArrowLeft`（`←`）：五度圈順時針 ↻（五度進行）
-     * 踩釘 D `ArrowRight`（`→`）：循環切換弦組（`all → 1-2-3 → 2-3-4 → 3-4-5 → 4-5-6`）
-   * **Bank 2 / Bank 3**：目前清空保留，待後續依需求擴充。
+2. **單一 Bank 1 ＋ 長按 Switch D（0.6 秒）三層切換架構**（並於頂部狀態列顯示可點擊切換之層級徽章，於「設定 / 備份」分頁提供唯讀對照卡片）：
+   * 硬體固定為 Bank 1 四鍵（A: `Space`、B: `T`、C: `ArrowLeft`、D: `ArrowRight`），搭配 `pedalLayer`（`1` / `2` / `3`）狀態與 `ArrowRight` 的 `keydown` / `keyup` 600ms 短長按判定。
+   * **Layer 1（預設主練習層）**：
+     * 踩釘 A（`Space`）：節拍器開始／停止
+     * 踩釘 B（`T`）：五度圈逆時針 ↺（四度進行）
+     * 踩釘 C（`ArrowLeft`）：五度圈順時針 ↻（五度進行）
+     * 踩釘 D（`ArrowRight`）：短按（< 600ms）執行 Close Voicing 把位迴圈切換；長按（≥ 600ms）循環切換 `Layer 1 → Layer 2 → Layer 3 → Layer 1`
+   * **Layer 2 / Layer 3（預留空層）**：A / B / C 與 D 短按目前留白（僅顯示尚未設定 Toast 提示），長按 D 鍵 0.6 秒可隨時切回 Layer 1。
 3. **額外輔助快捷鍵**：
    * `P`（切換 Close Voicing 自動步進播放）、`C`（切換五度圈自動換調）、`-` / `=`（節拍器 BPM `−5` / `+5`）、`ArrowUp` / `ArrowDown`（節拍器 BPM `+1` / `−1`）。

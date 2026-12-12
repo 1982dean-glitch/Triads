@@ -5682,14 +5682,28 @@
       });
     });
 
-    // 註冊 M-VAVE Chocolate Plus（藍牙 HID 鍵盤模式）與實體鍵盤快捷鍵控制模組
+    // 註冊 M-VAVE Chocolate Plus（固定 Bank 1 + 長按 D 鍵 0.6 秒切換 Layer 1 / 2 / 3）與實體鍵盤控制模組
     inputModule.registerCustomInput('m-vave-chocolate-plus', ({ dispatchAction, getState }) => {
-      const STRING_SET_CYCLE = ['all', '1-2-3', '2-3-4', '3-4-5', '4-5-6'];
+      const LONG_PRESS_MS = 600;
+
+      const LAYER_META = {
+        1: { shortLabel: '踏板：L1', toastLabel: '踏板切換 ▶ Layer 1（主練習層）' },
+        2: { shortLabel: '踏板：L2 (空)', toastLabel: '踏板切換 ▶ Layer 2（預留空層）' },
+        3: { shortLabel: '踏板：L3 (空)', toastLabel: '踏板切換 ▶ Layer 3（預留空層）' }
+      };
 
       const pedalSinkInputs = Array.from(document.querySelectorAll('.pedal-capture-input'));
+      const pedalLayerButtons = Array.from(document.querySelectorAll('.btn-pedal-layer-badge'));
 
-      let lastHandledEvent = null;
+      let pedalLayer = 1; // 1 | 2 | 3
+      let lastHandledKeydownEvent = null;
+      let lastHandledKeyupEvent = null;
       let lastKeydownHandledAt = 0;
+
+      // Switch D（ArrowRight）短按 vs 長按 600ms 狀態
+      let arrowRightPressed = false;
+      let arrowRightLongPressTriggered = false;
+      let arrowRightLongPressTimer = null;
 
       const isEditableElement = (target) => {
         if (!target || !(target instanceof Element)) return false;
@@ -5703,6 +5717,40 @@
         pedalSinkInputs.forEach((input) => {
           if (input.value) input.value = '';
         });
+      };
+
+      const clearArrowRightTimer = () => {
+        if (arrowRightLongPressTimer) {
+          clearTimeout(arrowRightLongPressTimer);
+          arrowRightLongPressTimer = null;
+        }
+      };
+
+      const resetArrowRightState = () => {
+        clearArrowRightTimer();
+        arrowRightPressed = false;
+        arrowRightLongPressTriggered = false;
+      };
+
+      const updatePedalLayerUi = () => {
+        const meta = LAYER_META[pedalLayer] || LAYER_META[1];
+        pedalLayerButtons.forEach((btn) => {
+          btn.classList.remove('is-layer-1', 'is-layer-2', 'is-layer-3');
+          btn.classList.add(`is-layer-${pedalLayer}`);
+          btn.setAttribute('aria-label', `${meta.shortLabel}（點擊或長按踩釘 D 0.6 秒切換）`);
+          const labelEl = btn.querySelector('.pedal-layer-text');
+          if (labelEl) {
+            labelEl.textContent = meta.shortLabel;
+          } else {
+            btn.textContent = meta.shortLabel;
+          }
+        });
+      };
+
+      const cyclePedalLayer = () => {
+        pedalLayer = (pedalLayer % 3) + 1;
+        updatePedalLayerUi();
+        showToast(LAYER_META[pedalLayer].toastLabel);
       };
 
       const ensureKeyboardFocus = () => {
@@ -5737,6 +5785,58 @@
         return MusicTheory.buildTriad(s.chord.rootPc, s.chord.triadType, s.display.accidentalPref)
           .rootName;
       };
+
+      const formatVoicingLoopToast = () => {
+        const ctx = getPracticeContext(getState());
+        if (!ctx.activeVoicing || ctx.sequence.length === 0) {
+          return '踏板 L1：目前條件無完整把位';
+        }
+        const fretsText = ctx.activeVoicing.notes.map((n) => n.fret).join('-');
+        return `踏板 L1：把位行進 ${ctx.safeStep + 1}/${ctx.sequence.length} · ${ctx.activeVoicing.inversion.nameZh} (${ctx.activeVoicing.stringSetId}弦 · ${fretsText}格)`;
+      };
+
+      // === Layer 1 主練習層動作 ===
+      const actionToggleMetronome = () => {
+        const playing = MetronomeEngine.toggle();
+        updateMetronomePlayUi(playing);
+        showToast(playing ? '踏板 L1：節拍器開始' : '踏板 L1：節拍器停止');
+      };
+
+      const actionStepCircle = (step) => {
+        selectedCellKey = null;
+        resetCircleAutoProgress(MetronomeEngine.isPlaying());
+        dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
+        showToast(
+          step < 0
+            ? `踏板 L1：五度圈 ↺（主音 ${getCurrentRootName()}）`
+            : `踏板 L1：五度圈 ↻（主音 ${getCurrentRootName()}）`
+        );
+      };
+
+      const actionStepVoicingLoop = () => {
+        stepVoicing(1);
+        showToast(formatVoicingLoopToast());
+      };
+
+      const showEmptyLayerToast = () => {
+        showToast(`踏板 L${pedalLayer}：此按鍵尚未設定功能`);
+      };
+
+      // Switch D（ArrowRight）短按依目前層級執行
+      const executeSwitchDShortPress = () => {
+        if (pedalLayer === 1) {
+          actionStepVoicingLoop();
+        } else {
+          showEmptyLayerToast();
+        }
+      };
+
+      const isArrowRightEvent = (key, code, keyCode) =>
+        key === 'ArrowRight' ||
+        key === 'Right' ||
+        key === 'UIKeyInputRightArrow' ||
+        code === 'ArrowRight' ||
+        keyCode === 39;
 
       const executeShortcutCommand = ({ key, code, keyCode, repeat, rawEvent }) => {
         // 正規化不斷行空白 (\u00A0)、全形空白 (\u3000)、全形英數與標準注音鍵位（避免 Gboard／注音模式擋下按鍵）
@@ -5774,12 +5874,7 @@
           key === 'UIKeyInputLeftArrow' ||
           safeCode === 'ArrowLeft' ||
           safeKeyCode === 37;
-        const isArrowRight =
-          key === 'ArrowRight' ||
-          key === 'Right' ||
-          key === 'UIKeyInputRightArrow' ||
-          safeCode === 'ArrowRight' ||
-          safeKeyCode === 39;
+        const isArrowRight = isArrowRightEvent(key, safeCode, safeKeyCode);
         const isArrowUp =
           key === 'ArrowUp' ||
           key === 'Up' ||
@@ -5802,56 +5897,52 @@
           }
         };
 
-        // === Bank 1（保留原 CubeSuite 鍵位，免重新設定踏板） ===
-        // 踩釘 A（Space）：節拍器開始／停止
+        // === 固定 Bank 1 四鍵（依 pedalLayer 1 / 2 / 3 派發） ===
+        // Switch A（Space）
         if (isSpaceKey) {
           preventIfPossible(true);
           if (repeat) return true;
-          const playing = MetronomeEngine.toggle();
-          updateMetronomePlayUi(playing);
-          showToast(playing ? '節拍器：開始' : '節拍器：停止');
+          if (pedalLayer === 1) actionToggleMetronome();
+          else showEmptyLayerToast();
           return true;
         }
 
-        // 踩釘 B（T）：五度圈逆時針 ↺（四度進行）
+        // Switch B（T / t）
         if (keyLower === 't' || safeCode === 'KeyT') {
           preventIfPossible();
           if (repeat) return true;
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          dispatchAction('STEP_CIRCLE_OF_FIFTHS', -1);
-          showToast(`五度圈 ↺：主音 ${getCurrentRootName()}`);
+          if (pedalLayer === 1) actionStepCircle(-1);
+          else showEmptyLayerToast();
           return true;
         }
 
-        // 踩釘 C（←）：五度圈順時針 ↻（五度進行）
+        // Switch C（ArrowLeft）
         if (isArrowLeft) {
           preventIfPossible(true);
           if (repeat) return true;
-          selectedCellKey = null;
-          resetCircleAutoProgress(MetronomeEngine.isPlaying());
-          dispatchAction('STEP_CIRCLE_OF_FIFTHS', 1);
-          showToast(`五度圈 ↻：主音 ${getCurrentRootName()}`);
+          if (pedalLayer === 1) actionStepCircle(1);
+          else showEmptyLayerToast();
           return true;
         }
 
-        // 踩釘 D（→）：循環切換弦組（all → 1-2-3 → 2-3-4 → 3-4-5 → 4-5-6 → all）
+        // Switch D（ArrowRight）：短按於 keyup 執行；長按滿 600ms 切換 Layer 1 → 2 → 3 → 1
         if (isArrowRight) {
           preventIfPossible(true);
           if (repeat) return true;
-          const curSet = getState().filters.stringSet;
-          const curIdx = STRING_SET_CYCLE.indexOf(curSet);
-          const nextSet = STRING_SET_CYCLE[(curIdx + 1) % STRING_SET_CYCLE.length];
-          selectedCellKey = null;
-          dispatchAction('SET_STRING_SET', nextSet);
-          const label = nextSet === 'all' ? '全部弦' : MusicTheory.STRING_SETS[nextSet].label;
-          showToast(`弦組：${label}`);
+          if (!arrowRightPressed) {
+            arrowRightPressed = true;
+            arrowRightLongPressTriggered = false;
+            clearArrowRightTimer();
+            arrowRightLongPressTimer = setTimeout(() => {
+              arrowRightLongPressTimer = null;
+              arrowRightLongPressTriggered = true;
+              cyclePedalLayer();
+            }, LONG_PRESS_MS);
+          }
           return true;
         }
 
-        // === Bank 2 與 Bank 3 已清空保留 ===
-
-        // === 額外輔助快捷鍵（外接鍵盤） ===
+        // === 外接鍵盤輔助快捷鍵（不與 Bank 1 四鍵衝突） ===
         if (keyLower === 'p' || safeCode === 'KeyP') {
           preventIfPossible();
           if (repeat) return true;
@@ -5900,8 +5991,8 @@
 
       const handleKeyDown = (e) => {
         // 同時監聽 window 與 document capture 階段時，避免同一事件重複處理兩次
-        if (e === lastHandledEvent) return;
-        lastHandledEvent = e;
+        if (e === lastHandledKeydownEvent) return;
+        lastHandledKeydownEvent = e;
 
         const keyCode = e.keyCode || e.which || 0;
         const code = typeof e.code === 'string' ? e.code : '';
@@ -5914,6 +6005,7 @@
           code === 'Escape' ||
           keyCode === 27
         ) {
+          resetArrowRightState();
           if (elTimerModal && !elTimerModal.hidden) {
             closeTimerModal();
           } else if (closeLegacyRootPopoverIfAny()) {
@@ -5952,6 +6044,31 @@
         }
       };
 
+      const handleKeyUp = (e) => {
+        if (e === lastHandledKeyupEvent) return;
+        lastHandledKeyupEvent = e;
+
+        const keyCode = e.keyCode || e.which || 0;
+        const code = typeof e.code === 'string' ? e.code : '';
+
+        if (!isArrowRightEvent(e.key, code, keyCode)) return;
+        if (!arrowRightPressed) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        clearArrowRightTimer();
+        const wasLongPress = arrowRightLongPressTriggered;
+        arrowRightPressed = false;
+        arrowRightLongPressTriggered = false;
+
+        if (!wasLongPress) {
+          if (elTimerModal && !elTimerModal.hidden) return;
+          if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+          executeSwitchDShortPress();
+        }
+      };
+
       // iPadOS 實體可見接收欄 input 備援：若 WebKit 未觸發標準 keydown 或送出 Unidentified，直接讀取輸入字元
       const handlePedalSinkInput = (e) => {
         const inputEl = e.currentTarget;
@@ -5985,7 +6102,7 @@
           inputEl.id === 'pedal-key-sink-settings'
             ? '✅ 踏板接收中（請直接踩踏板測試）'
             : '✅ 踏板接收中';
-        showToast('已進入踏板接收狀態，請直接踩踏板');
+        showToast(`已進入踏板接收狀態（目前 ${LAYER_META[pedalLayer].shortLabel}）`);
       };
 
       const handlePedalSinkBlur = (e) => {
@@ -6000,8 +6117,18 @@
       const handleVisibilityFocus = () => {
         if (document.visibilityState === 'visible') {
           ensureKeyboardFocus();
+        } else {
+          resetArrowRightState();
         }
       };
+
+      const handleLayerBadgeClick = () => {
+        cyclePedalLayer();
+      };
+
+      pedalLayerButtons.forEach((btn) => {
+        btn.addEventListener('click', handleLayerBadgeClick);
+      });
 
       pedalSinkInputs.forEach((inputEl) => {
         inputEl.addEventListener('input', handlePedalSinkInput);
@@ -6009,16 +6136,27 @@
         inputEl.addEventListener('blur', handlePedalSinkBlur);
       });
 
-      // 同時於 window 與 document 的 capture 階段監聽，避免被 iPadOS 獨立 PWA 預設行為吞掉
+      // 同時於 window 與 document 的 capture 階段監聽 keydown 與 keyup，避免被 iPadOS 獨立 PWA 預設行為吞掉
       window.addEventListener('keydown', handleKeyDown, true);
       document.addEventListener('keydown', handleKeyDown, true);
+      window.addEventListener('keyup', handleKeyUp, true);
+      document.addEventListener('keyup', handleKeyUp, true);
+      window.addEventListener('blur', resetArrowRightState);
       window.addEventListener('focus', ensureKeyboardFocus);
       window.addEventListener('pageshow', ensureKeyboardFocus);
       document.addEventListener('visibilitychange', handleVisibilityFocus);
 
+      updatePedalLayerUi();
+
       return {
         ensureFocus: ensureKeyboardFocus,
+        getLayer: () => pedalLayer,
+        cycleLayer: cyclePedalLayer,
         destroy: () => {
+          resetArrowRightState();
+          pedalLayerButtons.forEach((btn) => {
+            btn.removeEventListener('click', handleLayerBadgeClick);
+          });
           pedalSinkInputs.forEach((inputEl) => {
             inputEl.removeEventListener('input', handlePedalSinkInput);
             inputEl.removeEventListener('focus', handlePedalSinkFocus);
@@ -6026,6 +6164,9 @@
           });
           window.removeEventListener('keydown', handleKeyDown, true);
           document.removeEventListener('keydown', handleKeyDown, true);
+          window.removeEventListener('keyup', handleKeyUp, true);
+          document.removeEventListener('keyup', handleKeyUp, true);
+          window.removeEventListener('blur', resetArrowRightState);
           window.removeEventListener('focus', ensureKeyboardFocus);
           window.removeEventListener('pageshow', ensureKeyboardFocus);
           document.removeEventListener('visibilitychange', handleVisibilityFocus);

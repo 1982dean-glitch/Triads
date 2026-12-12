@@ -73,6 +73,16 @@
 
         <button
           type="button"
+          id="btn-header-pedal-layer"
+          class="btn btn-pedal-layer-badge is-layer-1"
+          title="目前踏板功能層（點擊手動切換，或長按踩釘 D 0.6 秒切換）"
+        >
+          <span aria-hidden="true">🦶</span>
+          <span class="pedal-layer-text">踏板：L1</span>
+        </button>
+
+        <button
+          type="button"
           id="network-status"
           class="btn status-dot-btn status-online"
           role="status"
@@ -200,6 +210,15 @@
                 <div class="chord-identity">
                   <h2 id="chord-title" class="chord-title">C Major</h2>
                   <span id="chord-formula" class="chord-formula">1 - 3 - 5</span>
+                  <button
+                    type="button"
+                    id="btn-stage-pedal-layer"
+                    class="btn btn-pedal-layer-badge is-layer-1"
+                    title="目前踏板功能層（點擊手動切換，或長按踩釘 D 0.6 秒切換）"
+                  >
+                    <span aria-hidden="true">🦶</span>
+                    <span class="pedal-layer-text">踏板：L1</span>
+                  </button>
                 </div>
                 <div id="chord-tones-legend" class="tones-legend" aria-label="和弦組成音與色碼圖例"></div>
               </div>
@@ -576,11 +595,11 @@
           <article class="card card-full pedal-guide-card" aria-label="藍牙腳踏板快捷鍵對照表">
             <div class="card-header">
               <h2>藍牙腳踏板快捷鍵對照（M-VAVE Chocolate Plus）</h2>
-              <span class="badge badge-info">Bluetooth HID · v32</span>
+              <span class="badge badge-info">Bluetooth HID · v33</span>
             </div>
 
             <p class="card-desc">
-              於 iPad 開啟 <strong>CubeSuite</strong> 將腳踏板切換至<strong>自訂鍵盤模式（Bluetooth HID）</strong>，目前直接沿用 Bank 1 既有鍵位（無需重新設定踏板）。<strong>iPad 主畫面獨立 PWA 使用時，直接點一下指板右下角「🦶 點此接踏板」或下方測試欄即可接收藍牙踏板訊號</strong>。
+              硬體固定使用 <strong>Bank 1（A: <code>Space</code>、B: <code>T</code>、C: <code>←</code>、D: <code>→</code>）</strong>，無需同時踩兩顆踩釘。<strong>長按踩釘 D（<code>→</code>）滿 0.6 秒</strong>即可在 <code>Layer 1 → Layer 2 → Layer 3 → Layer 1</code> 之間循環切換（亦可點擊頂部「🦶 踏板：L1」徽章手動切換）。
             </p>
 
             <div class="pedal-guide-actions">
@@ -599,10 +618,10 @@
             </div>
 
             <div class="pedal-banks-grid">
-              <section class="pedal-bank" aria-label="Bank 1 快捷鍵">
+              <section class="pedal-bank" aria-label="Layer 1 主練習層">
                 <div class="pedal-bank-head">
-                  <span class="pedal-bank-tag">Bank 1</span>
-                  <h3>核心練琴控制</h3>
+                  <span class="pedal-bank-tag">Layer 1</span>
+                  <h3>預設主練習層</h3>
                 </div>
                 <ul class="pedal-key-list">
                   <li class="pedal-key-row">
@@ -623,25 +642,25 @@
                   <li class="pedal-key-row">
                     <span class="pedal-switch-badge">踩釘 D</span>
                     <kbd class="pedal-kbd">→</kbd>
-                    <span class="pedal-key-desc">循環切換弦組（全部 → 1-2-3 … 4-5-6）</span>
+                    <span class="pedal-key-desc"><strong>短按</strong>：把位迴圈行進｜<strong>長按 0.6s</strong>：切換功能層</span>
                   </li>
                 </ul>
               </section>
 
-              <section class="pedal-bank" aria-label="Bank 2 快捷鍵">
+              <section class="pedal-bank" aria-label="Layer 2 預留空層">
                 <div class="pedal-bank-head">
-                  <span class="pedal-bank-tag">Bank 2</span>
-                  <h3>已清空（保留擴充）</h3>
+                  <span class="pedal-bank-tag pedal-bank-tag-l2">Layer 2</span>
+                  <h3>預留空層（尚未設定）</h3>
                 </div>
-                <p class="pedal-key-desc" style="margin: 4px 0 0;">目前未綁定按鍵，待後續依練琴需求自訂。</p>
+                <p class="pedal-key-desc" style="margin: 4px 0 0;">目前 A / B / C / D 短按皆留白（踩下僅顯示尚未設定提示）。長按 <strong>踩釘 D（0.6 秒）</strong> 可切換至 Layer 3。</p>
               </section>
 
-              <section class="pedal-bank" aria-label="Bank 3 快捷鍵">
+              <section class="pedal-bank" aria-label="Layer 3 預留空層">
                 <div class="pedal-bank-head">
-                  <span class="pedal-bank-tag">Bank 3</span>
-                  <h3>已清空（保留擴充）</h3>
+                  <span class="pedal-bank-tag pedal-bank-tag-l3">Layer 3</span>
+                  <h3>預留空層（尚未設定）</h3>
                 </div>
-                <p class="pedal-key-desc" style="margin: 4px 0 0;">目前未綁定按鍵，待後續依練琴需求自訂。</p>
+                <p class="pedal-key-desc" style="margin: 4px 0 0;">目前 A / B / C / D 短按皆留白（踩下僅顯示尚未設定提示）。長按 <strong>踩釘 D（0.6 秒）</strong> 可切回 Layer 1。</p>
               </section>
             </div>
 
