@@ -77,6 +77,11 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
+body:focus,
+.app-shell:focus {
+  outline: none;
+}
+
 /* iPad 觸控鐵律：若有畫布元素，停用預設瀏覽器捲動與縮放 */
 canvas {
   touch-action: none;

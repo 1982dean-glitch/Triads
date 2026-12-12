@@ -5688,11 +5688,24 @@
       const INVERSION_CYCLE = ['all', 'root', 'first', 'second'];
       const TRIAD_TYPE_CYCLE = ['major', 'minor', 'diminished', 'augmented'];
 
+      let lastHandledEvent = null;
+
       const isEditableElement = (target) => {
         if (!target || !(target instanceof Element)) return false;
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
+      };
+
+      const ensureKeyboardFocus = () => {
+        if (elTimerModal && !elTimerModal.hidden) return;
+        if (isEditableElement(document.activeElement)) return;
+        if (!document.body || typeof document.body.focus !== 'function') return;
+        try {
+          document.body.focus({ preventScroll: true });
+        } catch (_err) {
+          document.body.focus();
+        }
       };
 
       const closeLegacyRootPopoverIfAny = () => {
@@ -5721,8 +5734,16 @@
       };
 
       const handleKeyDown = (e) => {
+        // 同時監聽 window 與 document capture 階段時，避免同一事件重複處理兩次
+        if (e === lastHandledEvent) return;
+        lastHandledEvent = e;
+
+        const keyCode = e.keyCode || e.which || 0;
+        const keyLower = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+        const code = typeof e.code === 'string' ? e.code : '';
+
         // 1. Escape 鍵最高優先權：關閉計時器彈窗 → 浮動面板 → 退出清爽放大模式
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' || e.key === 'Esc' || code === 'Escape' || keyCode === 27) {
           if (elTimerModal && !elTimerModal.hidden) {
             closeTimerModal();
           } else if (closeLegacyRootPopoverIfAny()) {
@@ -5736,14 +5757,22 @@
           return;
         }
 
-        // 2. 防呆保護：組字中、系統組合鍵、輸入表單、或計時器編輯彈窗開啟時，一律暫停練琴快捷鍵
-        if (e.isComposing) return;
+        // 2. 防呆保護：系統組合鍵、輸入表單、或計時器編輯彈窗開啟時，一律暫停練琴快捷鍵
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (isEditableElement(e.target)) return;
+        if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
         if (elTimerModal && !elTimerModal.hidden) return;
 
-        const keyLower = typeof e.key === 'string' ? e.key.toLowerCase() : '';
-        const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+        // 放寬 iPadOS / 藍牙 HID 鍵盤事件相容判斷（同步支援 e.code、e.key 與 legacy keyCode）
+        const isSpaceKey =
+          code === 'Space' || e.key === ' ' || e.key === 'Spacebar' || keyCode === 32;
+        const isArrowLeft =
+          e.key === 'ArrowLeft' || e.key === 'Left' || code === 'ArrowLeft' || keyCode === 37;
+        const isArrowRight =
+          e.key === 'ArrowRight' || e.key === 'Right' || code === 'ArrowRight' || keyCode === 39;
+        const isArrowUp =
+          e.key === 'ArrowUp' || e.key === 'Up' || code === 'ArrowUp' || keyCode === 38;
+        const isArrowDown =
+          e.key === 'ArrowDown' || e.key === 'Down' || code === 'ArrowDown' || keyCode === 40;
 
         // === Bank 1：節奏、節拍器與 Close Voicing 把位步進 ===
         if (isSpaceKey) {
@@ -5756,7 +5785,7 @@
           return;
         }
 
-        if (keyLower === 't') {
+        if (keyLower === 't' || code === 'KeyT') {
           if (e.repeat) return;
           e.preventDefault();
           const detected = MetronomeEngine.tapTempo();
@@ -5769,21 +5798,21 @@
           return;
         }
 
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (isArrowLeft || isArrowRight) {
           e.preventDefault();
           e.stopPropagation();
           if (e.repeat) return;
-          const delta = e.key === 'ArrowLeft' ? -1 : 1;
+          const delta = isArrowLeft ? -1 : 1;
           stepVoicing(delta);
           showToast(formatVoicingStepToast(delta));
           return;
         }
 
         // === Bank 2：主音切換與五度圈進行 ===
-        if (keyLower === 'q' || keyLower === 'w') {
+        if (keyLower === 'q' || code === 'KeyQ' || keyLower === 'w' || code === 'KeyW') {
           if (e.repeat) return;
           e.preventDefault();
-          const step = keyLower === 'q' ? -1 : 1;
+          const step = keyLower === 'q' || code === 'KeyQ' ? -1 : 1;
           selectedCellKey = null;
           resetCircleAutoProgress(MetronomeEngine.isPlaying());
           dispatchAction('STEP_CIRCLE_OF_FIFTHS', step);
@@ -5795,10 +5824,10 @@
           return;
         }
 
-        if (keyLower === 'a' || keyLower === 's') {
+        if (keyLower === 'a' || code === 'KeyA' || keyLower === 's' || code === 'KeyS') {
           if (e.repeat) return;
           e.preventDefault();
-          const delta = keyLower === 'a' ? -1 : 1;
+          const delta = keyLower === 'a' || code === 'KeyA' ? -1 : 1;
           selectedCellKey = null;
           dispatchAction('STEP_ROOT_SEMITONE', delta);
           showToast(
@@ -5810,7 +5839,7 @@
         }
 
         // === Bank 3：弦組、轉位、和弦性質與清爽放大模式 ===
-        if (e.key === '1') {
+        if (e.key === '1' || code === 'Digit1' || code === 'Numpad1') {
           if (e.repeat) return;
           e.preventDefault();
           const curSet = getState().filters.stringSet;
@@ -5823,7 +5852,7 @@
           return;
         }
 
-        if (e.key === '2') {
+        if (e.key === '2' || code === 'Digit2' || code === 'Numpad2') {
           if (e.repeat) return;
           e.preventDefault();
           const curInv = getState().filters.inversion;
@@ -5836,7 +5865,7 @@
           return;
         }
 
-        if (e.key === '3') {
+        if (e.key === '3' || code === 'Digit3' || code === 'Numpad3') {
           if (e.repeat) return;
           e.preventDefault();
           const curType = getState().chord.triadType;
@@ -5849,7 +5878,7 @@
           return;
         }
 
-        if (keyLower === 'f') {
+        if (keyLower === 'f' || code === 'KeyF') {
           if (e.repeat) return;
           e.preventDefault();
           closeLegacyRootPopoverIfAny();
@@ -5861,41 +5890,75 @@
         }
 
         // === 額外輔助快捷鍵（外接鍵盤／進階自訂） ===
-        if (keyLower === 'p') {
+        if (keyLower === 'p' || code === 'KeyP') {
           if (e.repeat) return;
           e.preventDefault();
           toggleAutoplay();
           return;
         }
 
-        if (keyLower === 'c') {
+        if (keyLower === 'c' || code === 'KeyC') {
           if (e.repeat) return;
           e.preventDefault();
           toggleCircleAutoCycle();
           return;
         }
 
-        if (e.key === '-' || e.key === '_' || e.key === '=' || e.key === '+') {
+        if (
+          e.key === '-' ||
+          e.key === '_' ||
+          code === 'Minus' ||
+          code === 'NumpadSubtract' ||
+          e.key === '=' ||
+          e.key === '+' ||
+          code === 'Equal' ||
+          code === 'NumpadAdd'
+        ) {
           e.preventDefault();
-          const delta = e.key === '-' || e.key === '_' ? -5 : 5;
+          const isDec =
+            e.key === '-' || e.key === '_' || code === 'Minus' || code === 'NumpadSubtract';
+          dispatchAction('NUDGE_METRO_BPM', isDec ? -5 : 5);
+          showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
+          return;
+        }
+
+        if (isArrowUp || isArrowDown) {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = isArrowUp ? 1 : -1;
           dispatchAction('NUDGE_METRO_BPM', delta);
           showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
           return;
         }
 
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          e.stopPropagation();
-          const delta = e.key === 'ArrowUp' ? 1 : -1;
-          dispatchAction('NUDGE_METRO_BPM', delta);
-          showToast(`節拍器速度：${getState().metronome.bpm} BPM`);
+        // 3. 按鍵偵測診斷提示：未綁定按鍵立即顯示 key 與 code，便於現場驗證藍牙腳踏板實際訊號
+        if (!e.repeat) {
+          showToast(`收到未綁定按鍵：key=${e.key}, code=${e.code}`);
         }
       };
 
+      const handleVisibilityFocus = () => {
+        if (document.visibilityState === 'visible') {
+          ensureKeyboardFocus();
+        }
+      };
+
+      // 同時於 window 與 document 的 capture 階段監聽，避免被 iPadOS 獨立 PWA 預設行為吞掉
       window.addEventListener('keydown', handleKeyDown, true);
+      document.addEventListener('keydown', handleKeyDown, true);
+      window.addEventListener('focus', ensureKeyboardFocus);
+      window.addEventListener('pageshow', ensureKeyboardFocus);
+      document.addEventListener('visibilitychange', handleVisibilityFocus);
 
       return {
-        destroy: () => window.removeEventListener('keydown', handleKeyDown, true)
+        ensureFocus: ensureKeyboardFocus,
+        destroy: () => {
+          window.removeEventListener('keydown', handleKeyDown, true);
+          document.removeEventListener('keydown', handleKeyDown, true);
+          window.removeEventListener('focus', ensureKeyboardFocus);
+          window.removeEventListener('pageshow', ensureKeyboardFocus);
+          document.removeEventListener('visibilitychange', handleVisibilityFocus);
+        }
       };
     });
 
@@ -6237,6 +6300,15 @@
     renderApp(initialState);
     registerServiceWorker();
     initStoragePersistence();
+
+    // iPadOS 獨立 PWA 啟動時主動取得頁面鍵盤焦點，讓藍牙腳踏板無需先點擊螢幕即可送入按鍵
+    if (document.body && typeof document.body.focus === 'function') {
+      try {
+        document.body.focus({ preventScroll: true });
+      } catch (_err) {
+        document.body.focus();
+      }
+    }
 
     // 啟動時若已設定 Token 且在線，背景靜默執行雙向同步
     const syncStatus = CloudSyncAdapter.getStatus();
